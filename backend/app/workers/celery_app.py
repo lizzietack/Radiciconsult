@@ -69,7 +69,11 @@ def build_schedule(
     judge_interval_minutes: int = 0,
     analysis_interval_minutes: int = 0,
 ) -> dict:
-    sched = {f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0} for q in QUEUES}
+    # expires: a worker busy with a long job must not come back to a backlog of stale heartbeats.
+    sched = {
+        f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0, "options": {"expires": 55}}
+        for q in QUEUES
+    }
     if data_sync_enabled:
         sched |= _data_schedule(market_provider)
     if analysis_interval_minutes > 0:

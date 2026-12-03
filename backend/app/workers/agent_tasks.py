@@ -2,11 +2,14 @@
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from app.agents import judge, team
 from app.core.config import get_settings
 from app.data import instruments
 from app.data.market_hours import is_open
 from app.db.session import session_scope
+from app.models import AnalysisRunRow
 from app.workers.celery_app import celery_app
 
 
@@ -21,10 +24,30 @@ def run_analysis(symbol: str = "XAUUSD", scheduled: bool = False) -> dict:
     """The analyst team on local models, then Claude's verdict on their reports."""
     if scheduled and not _market_recently_open(symbol):
         return {"status": "skipped", "detail": "market_closed"}
-    if not get_settings().analyst_team_enabled:
+    s = get_settings()
+    if not s.analyst_team_enabled:
         return {"status": "disabled"}
     with session_scope() as db:
-        return team.run(db, symbol, trigger="scheduled" if scheduled else "manual")
+        # Never two runs at once: a slow run must not be overlapped by the next scheduled one.
+        since = datetime.now(UTC) - timedelta(minutes=s.analysis_max_minutes + 60)
+        busy = db.scalars(
+            select(AnalysisRunRow.id).where(
+                AnalysisRunRow.status == "running", AnalysisRunRow.started_at >= since
+            )
+        ).first()
+        if busy:
+            return {"status": "skipped", "detail": f"run {busy} is still in progress"}
+    try:
+        with session_scope() as db:
+            return team.run(db, symbol, trigger="scheduled" if scheduled else "manual")
+    except BaseException as e:  # including the soft time limit: never leave a run marked running
+        with session_scope() as db:
+            for row in db.scalars(select(AnalysisRunRow).where(AnalysisRunRow.status == "running")).all():
+                row.status, row.finished_at = "failed", datetime.now(UTC)
+                row.error = f"run stopped: {type(e).__name__}: {str(e)[:300]}"
+            db.commit()
+        team.idle()
+        raise
 
 
 @celery_app.task(name="hq.agents.judge", soft_time_limit=600, time_limit=660)

@@ -21,6 +21,7 @@ type Ollama = {
 type Workers = {
   workers?: string[]; queues: Record<string, string[]>;
   heartbeats?: Record<string, { at: string; host: string } | null>; error?: string;
+  busy?: Record<string, { task: string; step: number; of: number; role: string; at: string }>;
 };
 
 export default async function Overview() {
@@ -104,9 +105,11 @@ export default async function Overview() {
           ) : (
             Object.entries(workers.data.queues).map(([q, consumers]) => {
               const hb = workers.data.heartbeats?.[q];
+              const busy = workers.data.busy?.[q];
+              const beat = hb ? `last beat ${fmtClock(hb.at)}` : busy ? `busy: ${busy.task}, step ${busy.step}/${busy.of} (${busy.role})` : "last beat pending";
               return (
                 <Row key={q} k={q}
-                  v={<Status ok={consumers.length > 0} label={consumers.length ? `online · last beat ${hb ? fmtClock(hb.at) : "pending"}` : "no consumer"} />} />
+                  v={<Status ok={consumers.length > 0} label={consumers.length ? `online · ${beat}` : "no consumer"} />} />
               );
             })
           )}

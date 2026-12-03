@@ -6,10 +6,13 @@ Officer then reviews what the specialists propose, and the Strategist reads all 
 Debate, reassessment, weighted voting and the enforced veto are Phase 4.
 """
 
+import contextlib
+import json
 import logging
 import time
 from datetime import UTC, datetime
 
+import redis
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,6 +25,34 @@ from app.llm.router import Router, assigned_model
 from app.models import AnalysisRunRow, AnalystReportRow, JudgeVerdictRow, ModelUsageRow
 
 log = logging.getLogger(__name__)
+BUSY_KEY = "hq:busy:agents"
+
+
+def _progress(run_id, step: int, role: str) -> None:
+    """Tell the dashboard the agents worker is busy (it cannot answer heartbeats during a run)."""
+    s = get_settings()
+    with contextlib.suppress(redis.RedisError):
+        redis.Redis.from_url(s.redis_url, socket_timeout=2).set(
+            BUSY_KEY,
+            json.dumps(
+                {
+                    "task": "analyst run",
+                    "run_id": str(run_id),
+                    "step": step,
+                    "of": 9,
+                    "role": role,
+                    "at": datetime.now(UTC).isoformat(),
+                }
+            ),
+            ex=int(s.llm_local_timeout_seconds * 2 + 120),
+        )
+
+
+def idle() -> None:
+    with contextlib.suppress(redis.RedisError):
+        redis.Redis.from_url(get_settings().redis_url, socket_timeout=2).delete(BUSY_KEY)
+
+
 REPORT_FIELDS = {c.key for c in AnalystReportRow.__table__.columns} - {"id", "run_id", "created_at"}
 
 
@@ -135,7 +166,8 @@ def run(
     router.run_id = run_row.id
     budget = s.analysis_max_minutes * 60
     reports: list[dict] = []
-    for role in SPECIALISTS:
+    for i, role in enumerate(SPECIALISTS, 1):
+        _progress(run_row.id, i, role.key)
         rep = (
             _out_of_time(role, s.analysis_max_minutes)
             if time.monotonic() - t0 > budget
@@ -144,6 +176,7 @@ def run(
         reports.append(_store(db, run_row, rep))
         log.info("analyst_report", extra={"role": role.key, "status": rep["status"], "bias": rep["bias"]})
 
+    _progress(run_row.id, 8, RISK_OFFICER.key)
     if time.monotonic() - t0 > budget:
         risk_rep = _out_of_time(RISK_OFFICER, s.analysis_max_minutes)
     else:
@@ -152,6 +185,7 @@ def run(
     risk_rep.setdefault("extra", {})["risk_engine"] = cat.computed.get("risk", {})
     reports.append(_store(db, run_row, risk_rep))
 
+    _progress(run_row.id, 9, "strategist")
     if time.monotonic() - t0 > budget:
         strat_rep = _out_of_time(strategist.STRATEGIST, s.analysis_max_minutes)
         t = strategist.tally(reports)
@@ -164,6 +198,7 @@ def run(
     run_row.status = "completed" if len(ok) == len(reports) else "degraded" if ok else "failed"
     run_row.finished_at = datetime.now(UTC)
     db.commit()
+    idle()
 
     verdict = None
     if with_judge:

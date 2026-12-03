@@ -58,7 +58,16 @@ async def workers() -> dict:
     for worker, qs in res.items():
         for q in qs:
             by_queue.setdefault(q["name"], []).append(worker)
-    return {"workers": sorted(res.keys()), "queues": by_queue, "heartbeats": _heartbeats()}
+    return {"workers": sorted(res.keys()), "queues": by_queue, "heartbeats": _heartbeats(), "busy": _busy()}
+
+
+def _busy() -> dict:
+    """What a worker is busy with (a long job stops it answering heartbeats)."""
+    try:
+        raw = redis.Redis.from_url(get_settings().redis_url, socket_timeout=2).get("hq:busy:agents")
+    except redis.RedisError:
+        return {}
+    return {"agents": json.loads(raw)} if raw else {}
 
 
 def _heartbeats() -> dict:
