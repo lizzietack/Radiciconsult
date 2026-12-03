@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 from app.agents.analyst import COMMON_RULES, peer_summary
 from app.agents.roles import SPECIALISTS, STRATEGIST
 from app.analysis.evidence import Catalogue
+from app.core.config import get_settings
 from app.llm.router import InvalidOutput, Router, RouteResult
 
 ROLE_KEYS = [r.key for r in SPECIALISTS] + ["risk"]
@@ -63,6 +64,7 @@ def schema(ids: list[str]) -> dict:
             "consensus_strength": {"type": "string", "enum": ["strong", "moderate", "weak", "split"]},
             "disagreements": {
                 "type": "array",
+                "maxItems": 4,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -79,6 +81,7 @@ def schema(ids: list[str]) -> dict:
             },
             "challenges": {
                 "type": "array",
+                "maxItems": 4,
                 "items": {
                     "type": "object",
                     "properties": {"role": roles, "issue": {"type": "string"}},
@@ -86,7 +89,7 @@ def schema(ids: list[str]) -> dict:
                     "additionalProperties": False,
                 },
             },
-            "further_investigation": {"type": "array", "items": {"type": "string"}},
+            "further_investigation": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
         },
         "required": [
             "summary",
@@ -155,7 +158,12 @@ and the evidence ids at stake. In challenges, name any conclusion its cited evid
         res = RouteResult(ok=False, errors=["no analyst produced a valid report"])
     else:
         res = router.complete(
-            "strategist", system, [{"role": "user", "content": user}], schema(ids), validator(set(ids), t)
+            "strategist",
+            system,
+            [{"role": "user", "content": user}],
+            schema(ids),
+            validator(set(ids), t),
+            max_tokens=get_settings().llm_max_output_tokens,
         )
     base |= {
         "model_id": res.model.id if res.model else None,

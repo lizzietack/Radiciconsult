@@ -425,3 +425,16 @@ def test_tally_and_split_rules():
     with pytest.raises(InvalidOutput, match="cannot be 'strong'"):
         v(json.dumps(base | {"disagreements": d, "consensus_strength": "strong"}))
     assert v(json.dumps(base | {"disagreements": d})).consensus_strength == "split"
+
+
+def test_output_is_bounded_for_slow_machines():
+    s = analyst.schema(["a"])["properties"]
+    assert s["supporting_evidence"]["maxItems"] == 4 and s["key_levels"]["maxItems"] == 3
+    assert strategist.schema(["a"])["properties"]["disagreements"]["maxItems"] == 4
+    assert get_settings().llm_max_output_tokens <= 1500
+
+
+def test_failed_call_records_elapsed_time(cfg):
+    fn, db = scripted(LLMError("timeout", "timed out")), FakeDB()
+    Router(db, reg=REG, chat_fn=fn, lock_factory=None).complete("quant", "s", [], {}, ok_validate)
+    assert db.rows[0].outcome == "timeout" and db.rows[0].latency_ms is not None

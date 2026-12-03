@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     llm_local_timeout_seconds: float = 600.0  # one local generation; CPU-only machines are slow
     llm_cloud_timeout_seconds: float = 180.0
     ollama_num_ctx: int = 8192
+    llm_max_output_tokens: int = 1200  # per reply; reports are short JSON, and each token costs time
     ollama_keep_alive: str = "10m"
     # A whole team run stops starting new roles after this many minutes (the rest are withdrawn).
     analysis_max_minutes: int = 90

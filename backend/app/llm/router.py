@@ -11,6 +11,7 @@ Rules (docs/ARCHITECTURE.md section 10):
 
 import contextlib
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -98,7 +99,9 @@ class Router:
         self.db, self.run_id, self.chat_fn, self.lock_factory = db, run_id, chat_fn, lock_factory
         self.reg = reg if reg is not None else registry.load()
 
-    def _record(self, role, spec: ModelSpec, attempt: int, outcome: str, res: ChatResult | None, error=None):
+    def _record(
+        self, role, spec: ModelSpec, attempt: int, outcome: str, res: ChatResult | None, error=None, ms=None
+    ):
         tin, tout = (res.tokens_in, res.tokens_out) if res else (0, 0)
         self.db.add(
             ModelUsageRow(
@@ -113,7 +116,7 @@ class Router:
                 outcome=outcome,
                 tokens_in=tin,
                 tokens_out=tout,
-                latency_ms=res.latency_ms if res else None,
+                latency_ms=res.latency_ms if res else ms,
                 est_cost_usd=spec.cost(tin, tout),
                 error=(error or "")[:1000] or None,
             )
@@ -158,10 +161,12 @@ class Router:
             msgs = list(messages)
             for repair in (False, True):
                 attempt += 1
+                t0 = time.monotonic()
                 try:
                     res = self._call(spec, system, msgs, schema, max_tokens)
                 except LLMError as e:
-                    self._record(role, spec, attempt, e.kind, None, e.message)
+                    ms = int((time.monotonic() - t0) * 1000)
+                    self._record(role, spec, attempt, e.kind, None, e.message, ms)
                     result.errors.append(f"{spec.id}: {e}")
                     break  # this model failed: next model in the chain
                 try:
