@@ -75,6 +75,12 @@ Run the tests against the real provider APIs, using the keys from `.env`:
 docker compose exec -e LIVE_PROVIDER_TESTS=1 backend pytest tests/live -v
 ```
 
+Check that every analyst role gets a valid report from your local Ollama model (takes several minutes, no Claude calls):
+
+```bash
+docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s
+```
+
 ```bash
 cd frontend && npm ci && npx playwright test                    # E2E against http://localhost:3000
 ```

@@ -6,8 +6,8 @@ Last updated: 2026-12-03 (UTC)
 |---|---|
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
 | 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
-| 3 AI analyst team | Not started |
-| 4 Debate & consensus | Partly started: **the final judge (Claude) is built and tested**, ahead of the analysts and debate. See "Claude as the final judge" below. |
+| 3 AI analyst team | **Built and tested with simulated model replies. Not yet run on a real model.** The exit test (every role returns a valid report from a real local model) must be run on the user's PC: see "Phase 3" below. |
+| 4 Debate & consensus | Partly started: **the final judge (Claude) is built and working with real data**, and now reads the analysts' reports. Debate, reassessment, weighted voting and the enforced veto are not started. |
 | 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
@@ -20,12 +20,82 @@ Last updated: 2026-12-03 (UTC)
 | Criterion | State |
 |---|---|
 | Starts through Docker Compose | Met on Linux (sandbox) and **Windows** (user's PC, Docker Desktop). Not yet run on macOS. |
-| Connects to Ollama | Connection only, tested against the Ollama container image. No inference has run. |
+| Connects to Ollama | Connected on the user's Windows PC (`mistral-nemo:latest` listed). **No inference has run yet**: Phase 3 is the first code that asks Ollama for output. |
 | Connects to at least one real XAUUSD provider | **Met** (2026-12-03, user's Windows PC): Twelve Data live tests pass for all 7 timeframes and the quote, with every series passing validation and fresh. |
 | Retrieves verifiable financial news | **Met** (2026-12-03): the Finnhub live test passes (every item has a source URL and timestamp), and news is syncing on the dashboard. |
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
 | Final judgement by Claude | **Working** (2026-12-03): first real verdict on XAUUSD, NO_TRADE at 45% confidence, with reasoning that cites the real price action, FRED real yields and a news headline. |
-| All other criteria | Phase 3 and later |
+| All nine analyst roles produce structured outputs | **Not yet met.** Built and tested with simulated replies; awaiting the live test on a real model (`tests/live/test_live_ollama.py`). |
+| Missing data and failed AI services are handled safely | Partly: tested for the analyst team (model down, invalid output, time budget, rejected data) with simulated failures. |
+| All other criteria | Phase 4 and later |
+
+---
+
+## Phase 3: AI analyst team (started 2026-12-03)
+
+Model choice (decided by you, 2026-12-03): **the analysts run on the local model** (`mistral-nemo:latest` through Ollama, free), and **Claude stays the final judge**. Cloud models for analysts are supported but off.
+
+### Implemented
+
+- **Deterministic analysis** (`app/analysis/indicators.py`): EMA 20/50/200, RSI, MACD, ATR, swing structure, support/resistance, Fibonacci, candlestick patterns, breakouts and false breakouts. Also equal highs/lows, sweeps, fair value gaps, displacement and order blocks, realised volatility, z-score, correlations, and returns after a given condition, each with a t-statistic. The models interpret these numbers; they never calculate them.
+- **Evidence catalogue** (`app/analysis/evidence.py`): turns the stored data into numbered facts (about 80-120 for gold), each with a stable id, its source and when it was observed.
+  - Groups: price, technical (H1/H4/D1/W1), liquidity (H1/H4/D1), quant, FRED macro (including CPI and PCE year-on-year and payroll changes), intermarket correlations with real yields, nominal yields and the dollar, high-impact events, headlines, sentiment proxies, and risk.
+  - Inferred liquidity zones and small-sample statistics are flagged as estimates. Headlines are flagged as untrusted text.
+  - Anything unavailable is listed so the model is told, rather than left to guess. Examples: no volume, no positioning or COT data, no Bitcoin or equities, no ICE DXY.
+- **The nine roles** (`app/agents/roles.py`), each with the mandate from the spec and its own slice of the evidence.
+  - The seven specialists (Technical, Fundamental, News, Sentiment, Quantitative, Liquidity, Intermarket) each run independently and never see another report.
+  - The **Risk Officer** then reviews the specialists' views. Its numbers come from a deterministic risk engine: stop distance (1.5 x H4 ATR), reward:risk for a long and a short to the nearest H4 level, position size at 1% of a 10,000 USD reference account, the historical 5-day adverse move, hours to the next high-impact event, and the configured veto conditions. Its bias is always neutral.
+  - The **Chief Strategist** reads all eight reports along with a vote count computed in code.
+- **Structured reports** (`app/agents/analyst.py`, `strategist.py`): JSON enforced by the model's output schema.
+  - The schema limits evidence ids to the role's own catalogue, so a local model cannot even write an unknown id.
+  - Validation checks again: ids, confidence 0-100, key levels within 20% of the price, a directional view must cite support, and the Risk Officer must stay neutral.
+  - Stored evidence statements come from the catalogue, not the model's wording.
+  - A reply that fails validation gets one correction attempt, then the role is recorded as **withdrawn** with the reason.
+  - The Strategist is rejected if it hides a split (bullish and bearish analysts with no disagreement listed) or claims a strong consensus the count does not show.
+- **Model registry and router** (`app/llm/models.yaml`, `registry.py`, `router.py`, `providers.py`).
+  - Adapters for Ollama (structured outputs), Anthropic and OpenAI-compatible endpoints.
+  - Models are assigned per role from `.env` (`ANALYST_MODEL`, `STRATEGIST_MODEL`, `ROLE_MODELS`), with a fallback list.
+  - Unapproved models are never called. Cloud models also need `CLOUD_LLM_ENABLED=true`. A role pointed at a model it may not use fails visibly instead of switching.
+  - Only one local generation runs at a time (a Redis lock).
+  - **Every attempt** is recorded in `model_usage`: tokens, latency, estimated cost and outcome. Claude's verdicts are recorded there too.
+- **Team run** (`app/agents/team.py`): snapshot → evidence → 7 specialists → Risk Officer → Strategist → Claude's verdict, which now receives all nine reports and the risk engine's numbers.
+  - A rejected snapshot aborts before any model call.
+  - A time budget (90 min) withdraws any roles not yet started.
+  - The run, the evidence it used and each report are stored. Reports and usage are append-only.
+- **Schedule:** one team run every 60 min while the market is open, replacing the standalone hourly verdict, so Claude is still called at most once an hour. The Celery visibility timeout was raised to 5 h so a slow run is never started twice.
+- **API:** `GET /analysis/{symbol}/latest`, `/analysis/{symbol}/runs`, `/analysis/runs/{id}` (with the full evidence), `POST /analysis/{symbol}`, `GET /llm/models` (registry, whether each model is installed, role assignments), `GET /llm/usage`.
+- **Dashboard:** the **AI Analyst Team** page shows:
+  - nine report cards, each with bias, confidence, model and evidence (estimates labelled);
+  - the strategist's disagreements and challenges;
+  - the risk engine;
+  - Claude's verdict.
+
+  The **Model Management** page shows role assignments, the registry, whether each model is installed or has its key, and usage over 24 h. The browser cannot start a run (the proxy is read-only).
+- **Migration 0005:** `analysis_runs`, `analyst_reports` (append-only), `model_usage` (append-only), and `judge_verdicts.run_id`. Upgrade tested.
+
+### Tested (sandbox)
+
+| Test | Result |
+|---|---|
+| Indicator maths against hand-worked values (EMA, RSI, MACD, ATR, swings, structure, levels, Fibonacci, five candle patterns, breakouts, FVG fill, sweep, equal highs, displacement, correlation, volatility, the small-sample label): 18 | **Pass** |
+| Router and validation, with simulated replies (approval rules, no cloud without `CLOUD_LLM_ENABLED`, repair then fallback, failures recorded, cost estimate, busy lock, Ollama and OpenAI-compatible request format and error mapping, id restriction, every rejection rule, untrusted headlines, strategist split rules): 27 | **Pass** |
+| Full team run against the real Postgres, with **simulated** model replies: 9 reports stored, specialists independent, statements from the catalogue, usage recorded, judge receives reports and links its verdict, reports append-only, repair, **model down** (all withdrawn, judge still rules and is told), rejected snapshot (no model call), time budget: 7 | **Pass** |
+| Whole backend suite in the stack | **192 passed** |
+| Real stack: `POST /analysis/XAUUSD` runs on the agents worker, and the beat schedule contains `analysis-XAUUSD` | **Pass** (aborted correctly: the sandbox has no gold data) |
+| Browser tests (Playwright), including the analyst and model pages against the real stack, and a stored run rendered with mocked API data | **17 passed** |
+
+### Not yet verified: please read
+
+- **No real model has produced a report.** This sandbox cannot download model weights, so every analyst test used simulated replies. The exit test must run on your PC:
+  `docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s`
+- **Speed on your PC is unknown.** Nine generations from a 12B model can take a few minutes with a GPU, and 20-40 minutes or more on a CPU. The run records each role's time.
+- **Report quality from a 12B model is unknown.** Validation stops invented evidence and malformed output, but not weak reasoning. Claude is told the analysts are smaller local models.
+
+### Deviations from the design doc
+
+- The model registry is a YAML file and role assignments come from `.env`, rather than database tables. This keeps them simple to edit and audit until the Settings page exists (Phase 8).
+- LangGraph is not used yet. A Phase 3 run is a fixed sequence; the graph arrives with the debate loop in Phase 4 and will reuse these same steps.
+- `analysis_runs` rows are updated while a run is in progress (status, finish time). Reports and usage are append-only.
 
 ---
 
@@ -81,7 +151,7 @@ You asked for Claude to make the final judgement of market direction. It is buil
 | Twelve Data credits used by startup and back-fill | 22 of 800 for the day |
 
 ### Limitations: please read
-- **Until Phase 3, Claude judges the raw data alone.** There are no analyst reports or debate yet; the prompt says so.
+- **Claude now reads the analyst team's reports** (Phase 3) when a team run calls it. A standalone verdict, used only when the team is off, judges the raw data alone, and the prompt says so.
 - **The verdict is only as good as the data.** With Twelve Data's free plan, the quote can be up to 5 minutes old and only gold is synced.
 - **Cost figures are estimates.** The stored token usage per verdict will show the real cost.
 - **No track record yet.** Whether its calls are any good can only be measured once verdicts are scored against what the market did (Phase 7).
@@ -205,7 +275,6 @@ OANDA issued only an MT5 demo login, which has no v20 REST API, so Twelve Data (
 ### Remaining
 
 - You need to put real keys in `.env` and run the live test suite.
-- Phase 3: the nine analyst roles, model registry and router, and structured reports.
 
 ---
 

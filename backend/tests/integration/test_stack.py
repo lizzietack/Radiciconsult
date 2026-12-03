@@ -22,7 +22,7 @@ def test_ready_reports_db_and_redis():
     assert r.status_code == 200, r.text
     checks = r.json()["checks"]
     assert checks["database"]["ok"] and checks["redis"]["ok"]
-    assert checks["database"]["migration"] == "0004"
+    assert checks["database"]["migration"] == "0005"
 
 
 def test_timescaledb_enabled():
@@ -97,3 +97,23 @@ def test_judge_endpoints():
     assert body["judge"]["model"] and "configured" in body["judge"]
     assert httpx.get(f"{BASE}/api/v1/judge/NOPE/latest", headers=h).status_code == 404
     assert httpx.get(f"{BASE}/api/v1/judge/XAUUSD/latest").status_code == 401
+
+
+def test_analysis_and_llm_endpoints():
+    h = {"X-API-Key": KEY}
+    r = httpx.get(f"{BASE}/api/v1/analysis/XAUUSD/latest", headers=h, timeout=10)
+    assert r.status_code == 200, r.text
+    team = r.json()["team"]
+    assert len(team["roles"]) == 9 and {x["role"] for x in team["roles"]} >= {
+        "technical",
+        "risk",
+        "strategist",
+    }
+    m = httpx.get(f"{BASE}/api/v1/llm/models", headers=h, timeout=15).json()
+    ids = {x["id"]: x for x in m["models"]}
+    assert ids["local-default"]["usable"] and not ids["openai-compatible-example"]["usable"]
+    assert "api_key" not in r.text.lower() and KEY not in r.text
+    u = httpx.get(f"{BASE}/api/v1/llm/usage?hours=24", headers=h, timeout=10).json()
+    assert {"items", "total_cost_usd", "total_calls"} <= set(u)
+    assert httpx.get(f"{BASE}/api/v1/analysis/runs/not-a-uuid", headers=h).status_code == 404
+    assert httpx.get(f"{BASE}/api/v1/llm/models").status_code == 401

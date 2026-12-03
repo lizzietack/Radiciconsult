@@ -1,0 +1,56 @@
+# Model registry: every model the router may use. Nothing outside this file is ever called.
+#
+# approved: the user has agreed to this model being used. The router never uses an unapproved model,
+#           not even as a fallback; a role assigned to one fails visibly instead.
+# local:    runs on this machine (Ollama). Cloud models additionally need CLOUD_LLM_ENABLED=true.
+# model:    "${OLLAMA_DEFAULT_MODEL}" is replaced with that setting.
+# api_key_env: for cloud models, the NAME of the .env variable that holds the key (never the key).
+# Costs are USD per million tokens, used to estimate spend; local models cost 0.
+
+models:
+  - id: local-default
+    provider: ollama
+    model: ${OLLAMA_DEFAULT_MODEL}
+    local: true
+    approved: true
+    enabled: true
+    ctx_window: 128000
+    est_ram_gb: 8
+    cost_in_per_mtok: 0
+    cost_out_per_mtok: 0
+
+  - id: local-llama3.1-8b
+    provider: ollama
+    model: llama3.1:8b
+    local: true
+    approved: true
+    enabled: true
+    ctx_window: 128000
+    est_ram_gb: 5
+    cost_in_per_mtok: 0
+    cost_out_per_mtok: 0
+
+  - id: claude-opus
+    provider: anthropic
+    model: claude-opus-5-5
+    local: false
+    # Approved by the user for the final judgement only (2026-12-03). It is used for analyst roles
+    # only if CLOUD_LLM_ENABLED=true and a role is assigned to it.
+    approved: true
+    enabled: true
+    api_key_env: ANTHROPIC_API_KEY
+    ctx_window: 200000
+    cost_in_per_mtok: 4
+    cost_out_per_mtok: 20
+
+  - id: openai-compatible-example
+    provider: openai_compatible
+    model: example-model
+    base_url: https://api.example.com/v1
+    api_key_env: OPENAI_COMPATIBLE_API_KEY
+    local: false
+    approved: false
+    enabled: false
+    ctx_window: 128000
+    cost_in_per_mtok: 0
+    cost_out_per_mtok: 0

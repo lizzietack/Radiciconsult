@@ -10,7 +10,7 @@ const BASE = process.env.BACKEND_INTERNAL_URL ?? "http://backend:8000";
 const KEY = process.env.BACKEND_API_KEY ?? "";
 const ALLOWED = [/^market\/(instruments|timeframes|quotes|macro)$/, /^market\/candles\/[A-Z]{6}$/,
   /^market\/summary\/[A-Z]{6}$/, /^market\/snapshots\/[A-Z]{6}\/latest$/, /^news$/, /^calendar$/, /^providers$/,
-  /^judge\/[A-Z]{6}\/latest$/];
+  /^judge\/[A-Z]{6}\/latest$/, /^analysis\/[A-Z]{6}\/latest$/, /^analysis\/runs\/[0-9a-f-]{36}$/, /^llm\/(models|usage)$/];
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;

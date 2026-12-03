@@ -39,3 +39,30 @@ export type JudgeLatest = {
     calls_today: number | null; max_calls_per_day: number };
   verdict: JudgeVerdict | null;
 };
+
+export type Cite = { evidence_id: string; statement: string; source: string; observed_at: string; is_estimate: boolean; why: string };
+export type AnalystReport = {
+  id: string; role: string; status: "ok" | "withdrawn"; bias: string; confidence: number | null;
+  timeframe: string | null; horizon: string | null; summary: string;
+  supporting_evidence: Cite[]; opposing_evidence: Cite[]; evidence_ids: string[];
+  key_levels: { price: number; kind: string; note: string }[];
+  expected_conditions: string; invalidation: string; hypotheses: string[]; data_sources: string[];
+  extra: Record<string, any>; model_id: string | null; served_model: string | null; attempts: number;
+  error: string | null; created_at: string;
+};
+export type TeamRole = { role: string; title: string; model_id: string; model: string | null; local: boolean | null; usable: boolean; problem: string | null };
+export type TeamConfig = { enabled: boolean; interval_minutes: number; max_minutes: number; cloud_llm_enabled: boolean; fallbacks: string[]; roles: TeamRole[] };
+export type AnalysisRun = {
+  id: string; instrument: string; started_at: string; finished_at: string | null; status: string; trigger: string;
+  risk: Record<string, any>; tally: Record<string, any>; error: string | null; reports: AnalystReport[];
+  usage: { calls: number; tokens_in: number; tokens_out: number; seconds: number; est_cost_usd: number; failures: number };
+  judge_verdict: JudgeVerdict | null; evidence_count: number;
+};
+export type AnalysisLatest = { team: TeamConfig; run: AnalysisRun | null };
+export type ModelInfo = {
+  id: string; provider: string; model: string; local: boolean; approved: boolean; enabled: boolean;
+  ctx_window: number | null; est_ram_gb: number | null; cost_in_per_mtok: number; cost_out_per_mtok: number;
+  key_configured: boolean | null; usable: boolean; problem: string | null; installed?: boolean | null;
+};
+export type Usage = { hours: number; total_cost_usd: number; total_calls: number;
+  items: { model_id: string; role: string; outcome: string; calls: number; tokens_in: number; tokens_out: number; avg_latency_ms: number | null; est_cost_usd: number }[] };

@@ -295,6 +295,30 @@ The final direction is decided by Claude through the Anthropic API, not by the v
 
 ---
 
+### 8b. Phase 3 run as built (2026-12-03)
+
+Phase 3 runs a fixed sequence; LangGraph arrives with the debate loop in Phase 4 and wraps these steps.
+
+```
+snapshot.build → (rejected → run aborted, judge records NO_TRADE without an API call)
+  → evidence.build (deterministic facts with stable ids; stored on the run)
+  → 7 specialists, sequential, each seeing only its evidence groups (no other reports)
+  → Risk Officer (risk-engine numbers + the specialists' summaries; bias fixed neutral)
+  → Strategist (all eight reports + a vote count computed in code)
+  → Claude judge (snapshot + all reports with the cited facts' statements + the risk engine)
+```
+
+* Evidence ids are restricted by the output schema and checked again on receipt. Stored statements come
+  from the catalogue. One correction attempt is allowed; after that the role is `withdrawn`.
+* The Risk Officer's numbers and veto conditions are computed in Python (`evidence._risk`). The veto is
+  reported in Phase 3 and enforced on trade proposals in Phase 4.
+* Default models: every role → `local-default` (= `OLLAMA_DEFAULT_MODEL`, `mistral-nemo:latest`), chosen
+  by the user on 2026-12-03 ("local analysts, Claude as final judge").
+* Deviation: the registry is `backend/app/llm/models.yaml`, and role assignments come from `.env`
+  rather than the `model_registry` / `role_model_assignments` tables. `model_usage` is a table as designed.
+
+---
+
 ## 9. Consensus mathematics (Phase 4)
 
 For analyst *i* with direction dᵢ ∈ {+1, 0, −1}:
@@ -321,7 +345,7 @@ score = Σ wᵢ·dᵢ·confᵢ / Σ wᵢ
 
 ## 10. Model routing
 
-* `model_registry` (DB) seeded from `MODEL_REGISTRY_FILE` (YAML). Providers are
+* `model_registry` is the YAML file `MODEL_REGISTRY_FILE` (default `backend/app/llm/models.yaml`); see 8b. Providers are
   adapters implementing `chat(messages, schema, max_tokens) -> Result`.
 * Task classes: `routine_report`, `extraction`, `debate`, `arbitration`.
   Default: local for the first two, cloud (if configured *and approved*) for the

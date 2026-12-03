@@ -49,9 +49,22 @@ test.describe("against the real stack", () => {
     expect((await request.post("/api/hq/providers")).status()).toBe(405);
   });
 
+  test("analyst team and model pages show the real configuration", async ({ page, request }) => {
+    expect((await request.get("/api/hq/analysis/XAUUSD/latest")).status()).toBe(200);
+    expect((await request.post("/api/hq/analysis/XAUUSD")).status()).toBe(405); // the browser cannot start runs
+    await page.goto("/analysts");
+    await expect(page.getByTestId("planned")).toHaveCount(0);
+    await expect(page.locator("main")).toContainText(/No analyst run yet|Latest run/);
+    await page.goto("/models");
+    const roles = page.getByTestId("role-models");
+    for (const t of ["Technical Analyst", "Risk Management Officer", "Chief Market Strategist"]) await expect(roles).toContainText(t);
+    await expect(page.getByTestId("registry")).toContainText("local-default");
+    await expect(page.getByTestId("registry")).toContainText("openai-compatible-example");
+  });
+
   test("proxy responses never contain the API key", async ({ request }) => {
     test.skip(!KEY, "set E2E_FORBIDDEN_SECRET");
-    for (const p of ["providers", "market/quotes", "news?limit=5"]) {
+    for (const p of ["providers", "market/quotes", "news?limit=5", "llm/models", "analysis/XAUUSD/latest"]) {
       expect((await (await request.get(`/api/hq/${p}`)).text()).includes(KEY!)).toBe(false);
     }
   });
@@ -85,6 +98,41 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await expect(header).toContainText("2655.12");
     await expect(header).toContainText("spread n/a");
     await expect(header).not.toContainText("bid");
+  });
+
+  test("a stored analyst run renders reports, evidence and the risk engine", async ({ page }) => {
+    const ts = new Date().toISOString();
+    const cite = (id: string, est = false) => ({ evidence_id: id, statement: `fact ${id}`, source: "src", observed_at: ts, is_estimate: est, why: `because ${id}` });
+    const rep = (role: string, bias: string, extra: Record<string, unknown> = {}) => ({
+      id: role, role, status: bias === "withdrawn" ? "withdrawn" : "ok", bias, confidence: 60, timeframe: "H4", horizon: "1-3 days",
+      summary: `${role} summary`, supporting_evidence: [cite("tech:H4:rsi14")], opposing_evidence: [cite("liq:H4:fvg1", true)],
+      evidence_ids: [], key_levels: [{ price: 4000, kind: "support", note: "" }], expected_conditions: "", invalidation: "close below 3990",
+      hypotheses: [], data_sources: [], extra, model_id: "local-default", served_model: "mistral-nemo:latest", attempts: 1,
+      error: bias === "withdrawn" ? "local-default: unavailable: connection refused" : null, created_at: ts });
+    const roles = [["technical", "Technical Analyst"], ["news", "News Intelligence Analyst"], ["risk", "Risk Management Officer"], ["strategist", "Chief Market Strategist"]];
+    await page.route("**/api/hq/analysis/XAUUSD/latest", (r) => r.fulfill({ json: {
+      team: { enabled: true, interval_minutes: 60, max_minutes: 90, cloud_llm_enabled: false, fallbacks: [],
+        roles: roles.map(([role, title]) => ({ role, title, model_id: "local-default", model: "mistral-nemo:latest", local: true, usable: true, problem: null })) },
+      run: { id: "r1", instrument: "XAUUSD", started_at: ts, finished_at: ts, status: "degraded", trigger: "scheduled", error: null, evidence_count: 88,
+        tally: { counts: { bullish: 1, bearish: 0, neutral: 0, withdrawn: 1 } },
+        risk: { price: 4010, risk_status: "veto_conditions_present", stop_distance: 22.5, long: { rr: 1.2 }, short: { rr: 0.8 }, position_oz: 4.44,
+          hours_to_next_high_impact: 1.5, veto_conditions: ["high-impact event in 1.5 h (blackout 2 h)"] },
+        usage: { calls: 9, tokens_in: 20000, tokens_out: 3000, seconds: 600, est_cost_usd: 0, failures: 1 }, judge_verdict: null,
+        reports: [rep("technical", "bullish"), rep("news", "withdrawn"), rep("risk", "neutral", { assessment: "caution" }),
+          rep("strategist", "neutral", { consensus_strength: "weak", disagreements: [{ roles: ["technical", "news"], topic: "event risk", evidence_ids: [] }], challenges: [] })] },
+    } }));
+    await page.goto("/analysts");
+    const tech = page.getByTestId("report-technical");
+    await expect(tech).toContainText("bullish · 60%");
+    await expect(tech).toContainText("mistral-nemo:latest");
+    await tech.getByRole("button", { name: /Evidence/ }).click();
+    await expect(tech).toContainText("[tech:H4:rsi14] fact tech:H4:rsi14");
+    await expect(tech).toContainText("estimate");
+    await expect(page.getByTestId("report-news")).toContainText("connection refused");
+    await expect(page.getByTestId("report-strategist")).toContainText("technical vs news: event risk");
+    await expect(page.getByTestId("risk-engine")).toContainText("veto conditions present");
+    await expect(page.getByTestId("risk-engine")).toContainText("blackout 2 h");
+    await expect(page.getByTestId("run-summary")).toContainText("9 (1 failed)");
   });
 
   test("a stored Claude verdict is rendered with its reasoning", async ({ page }) => {

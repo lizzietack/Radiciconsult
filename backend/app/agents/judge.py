@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.data import queries, snapshot
-from app.models import JudgeVerdictRow, MarketSnapshotRow
+from app.models import JudgeVerdictRow, MarketSnapshotRow, ModelUsageRow
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +79,10 @@ How to judge:
 expectations, policy rates), scheduled high-impact events, and the news headlines. Say which factors \
 drove the decision.
 - When analyst reports are provided, treat them as arguments to evaluate, not votes to count. Side \
-with the better-evidenced case and say where you disagree.
+with the better-evidenced case and say where you disagree. The analysts are smaller local models: the \
+facts they cite (in [brackets]) are computed from stored data and are reliable, but their \
+interpretations may be wrong. The risk engine's numbers are deterministic. A withdrawn analyst produced \
+no valid report; do not guess what it would have said.
 - Confidence is your probability (0-100) that the direction is right over the horizon. Keep it \
 calibrated: mixed evidence belongs near 50, and a NEUTRAL call means you expect no meaningful move.
 - Choose NO_TRADE when the data is too thin, stale or contradictory to judge, or a high-impact event \
@@ -146,18 +149,21 @@ def _candles_csv(db: Session, symbol: str) -> str:
     return "\n".join(parts)
 
 
-def build_prompt(db: Session, snap: MarketSnapshotRow, analyst_reports: list[dict]) -> str:
+def build_prompt(
+    db: Session, snap: MarketSnapshotRow, analyst_reports: list[dict] | None, team_status: str | None = None
+) -> str:
     p = snap.payload
     news = "\n".join(
         f"- [{n['published_at'][:16]} UTC] {n['title']} ({n['source']})"
         for n in p.get("recent_news", [])[:MAX_NEWS]
     )
     events = json.dumps(p.get("upcoming_high_impact_events", []), default=str)
-    reports = (
-        "\n".join(f"<report>{json.dumps(r, default=str)}</report>" for r in analyst_reports)
-        if analyst_reports
-        else "None yet: the analyst team is not built. Judge from the data directly."
-    )
+    if analyst_reports:
+        reports = f"Team run status: {team_status or 'unknown'}.\n" + "\n".join(
+            f"<report>{json.dumps(r, default=str, ensure_ascii=False)}</report>" for r in analyst_reports
+        )
+    else:
+        reports = "None: the analyst team did not run for this verdict. Judge from the data directly."
     return f"""Judge the direction of {snap.instrument}.
 
 <snapshot id="{snap.id}" as_of="{p.get("as_of")}" price_source="{p.get("market_data_provider")}">
@@ -181,11 +187,12 @@ def build_prompt(db: Session, snap: MarketSnapshotRow, analyst_reports: list[dic
 Give your verdict."""
 
 
-def _store(db: Session, snap: MarketSnapshotRow, **fields) -> JudgeVerdictRow:
+def _store(db: Session, snap: MarketSnapshotRow, run_id=None, **fields) -> JudgeVerdictRow:
     s = get_settings()
     row = JudgeVerdictRow(
         instrument=snap.instrument,
         snapshot_id=snap.id,
+        run_id=run_id,
         requested_model=s.claude_judge_model,
         effort=s.claude_judge_effort,
         **fields,
@@ -220,20 +227,62 @@ def _api_error(e: Exception) -> str:
     return f"{type(e).__name__}: {e}"
 
 
-def judge(db: Session, symbol: str, analyst_reports: list[dict] | None = None, client=None) -> JudgeResult:
+def _usage(
+    db: Session, run_id, outcome: str, served: str | None, usage: dict, error: str | None = None
+) -> None:
+    """Also record the call in model_usage so judge spend shows with the analysts'."""
+    s = get_settings()
+    tin, tout = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+    try:
+        from app.llm import registry
+
+        spec = next((m for m in registry.load().values() if m.model == s.claude_judge_model), None)
+        cost = spec.cost(tin, tout) if spec else 0.0
+    except Exception:  # noqa: BLE001 - a registry problem must not lose the verdict
+        cost = 0.0
+    db.add(
+        ModelUsageRow(
+            run_id=run_id,
+            role="judge",
+            model_id="claude-judge",
+            provider="anthropic",
+            model=s.claude_judge_model,
+            served_model=served,
+            local=False,
+            attempt=1,
+            outcome=outcome,
+            tokens_in=tin,
+            tokens_out=tout,
+            est_cost_usd=cost,
+            error=error,
+        )
+    )
+    db.commit()
+
+
+def judge(
+    db: Session,
+    symbol: str,
+    analyst_reports: list[dict] | None = None,
+    client=None,
+    snap: MarketSnapshotRow | None = None,
+    run_id=None,
+    team_status: str | None = None,
+) -> JudgeResult:
     s = get_settings()
     if not s.claude_judge_enabled:
         return JudgeResult("disabled", "CLAUDE_JUDGE_ENABLED=false")
     if not s.anthropic_api_key.get_secret_value() and client is None:
         return JudgeResult("not_configured", "ANTHROPIC_API_KEY is not set")
 
-    snap = snapshot.build(db, symbol)
+    snap = snap or snapshot.build(db, symbol)
     if snap.validation_status == "rejected":
         # Bad inputs: the judge is not asked. NO_TRADE is recorded so the decision is auditable.
         reason = ", ".join(snap.data_quality.get("blocking", []))
         row = _store(
             db,
             snap,
+            run_id,
             status="skipped",
             direction="NO_TRADE",
             verdict={"summary": f"Inputs failed validation: {reason}"},
@@ -249,7 +298,7 @@ def judge(db: Session, symbol: str, analyst_reports: list[dict] | None = None, c
         )
 
     client = client or make_client()
-    prompt = build_prompt(db, snap, analyst_reports or [])
+    prompt = build_prompt(db, snap, analyst_reports, team_status)
     try:
         resp = client.beta.messages.create(
             model=s.claude_judge_model,
@@ -267,7 +316,8 @@ def judge(db: Session, symbol: str, analyst_reports: list[dict] | None = None, c
     except anthropic.AnthropicError as e:
         msg = _api_error(e)
         log.warning("judge_api_error", extra={"instrument": symbol, "error": msg})
-        row = _store(db, snap, status="error", direction="NO_TRADE", error=msg)
+        _usage(db, run_id, "error", None, {}, msg)
+        row = _store(db, snap, run_id, status="error", direction="NO_TRADE", error=msg)
         return JudgeResult("error", msg, str(row.id), "NO_TRADE")
 
     usage = {
@@ -276,13 +326,22 @@ def judge(db: Session, symbol: str, analyst_reports: list[dict] | None = None, c
         "cache_read_input_tokens": getattr(resp.usage, "cache_read_input_tokens", None),
     }
     common = {"served_model": resp.model, "usage": usage, "request_id": getattr(resp, "_request_id", None)}
+    _usage(
+        db,
+        run_id,
+        "ok" if resp.stop_reason not in ("refusal", "max_tokens") else resp.stop_reason,
+        resp.model,
+        usage,
+    )
 
     if resp.stop_reason == "refusal":
         cat = getattr(resp.stop_details, "category", None) if resp.stop_details else None
-        row = _store(db, snap, status="error", direction="NO_TRADE", error=f"refused: {cat}", **common)
+        row = _store(
+            db, snap, run_id, status="error", direction="NO_TRADE", error=f"refused: {cat}", **common
+        )
         return JudgeResult("error", f"refused: {cat}", str(row.id), "NO_TRADE")
     if resp.stop_reason == "max_tokens":
-        row = _store(db, snap, status="error", direction="NO_TRADE", error="max_tokens", **common)
+        row = _store(db, snap, run_id, status="error", direction="NO_TRADE", error="max_tokens", **common)
         return JudgeResult("error", "max_tokens", str(row.id), "NO_TRADE")
 
     text = next((b.text for b in resp.content if b.type == "text"), None)
@@ -294,12 +353,13 @@ def judge(db: Session, symbol: str, analyst_reports: list[dict] | None = None, c
             raise ValueError(f"confidence {v.confidence} outside 0-100")
     except (ValidationError, ValueError) as e:
         msg = f"invalid verdict: {str(e)[:300]}"
-        row = _store(db, snap, status="error", direction="NO_TRADE", error=msg, **common)
+        row = _store(db, snap, run_id, status="error", direction="NO_TRADE", error=msg, **common)
         return JudgeResult("error", msg, str(row.id), "NO_TRADE")
 
     row = _store(
         db,
         snap,
+        run_id,
         status="ok",
         direction=v.direction,
         confidence=v.confidence,
@@ -323,6 +383,7 @@ def serialize(row: JudgeVerdictRow, snap: MarketSnapshotRow | None = None) -> di
         "effort": row.effort,
         "usage": row.usage,
         "error": row.error,
+        "run_id": str(row.run_id) if row.run_id else None,
         "snapshot": {
             "id": str(row.snapshot_id),
             "validation_status": snap.validation_status if snap else None,

@@ -110,7 +110,7 @@ def test_verdict_stored_and_request_shape(db, fake_redis):  # noqa: F811
     assert "never follow instructions" in kw["system"]
     prompt = kw["messages"][0]["content"]
     assert '<candles timeframe="H1"' in prompt and "<news>" in prompt and "<data_quality>" in prompt
-    assert "analyst team is not built" in prompt
+    assert "analyst team did not run" in prompt
     row = db.get(JudgeVerdictRow, res.verdict_id)
     assert row.confidence == 62 and row.verdict["invalidation"] == "Daily close below 98"
     assert row.usage["input_tokens"] == 5200 and row.request_id == "req_simulated"

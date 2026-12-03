@@ -64,12 +64,23 @@ def _data_schedule(market_provider: str = "oanda") -> dict:
 
 
 def build_schedule(
-    data_sync_enabled: bool, market_provider: str = "oanda", judge_interval_minutes: int = 0
+    data_sync_enabled: bool,
+    market_provider: str = "oanda",
+    judge_interval_minutes: int = 0,
+    analysis_interval_minutes: int = 0,
 ) -> dict:
     sched = {f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0} for q in QUEUES}
     if data_sync_enabled:
         sched |= _data_schedule(market_provider)
-    if judge_interval_minutes > 0:
+    if analysis_interval_minutes > 0:
+        # The analyst team, then Claude's verdict on their reports. Replaces the standalone judge run.
+        sched["analysis-XAUUSD"] = {
+            "task": "hq.agents.analyse",
+            "schedule": analysis_interval_minutes * 60.0,
+            "kwargs": {"symbol": "XAUUSD", "scheduled": True},
+            "options": {"expires": analysis_interval_minutes * 60.0 * 0.9},
+        }
+    elif judge_interval_minutes > 0:
         # Claude's verdict on gold. Skips (no API call) when the market is closed or no key is set.
         sched["judge-XAUUSD"] = {
             "task": "hq.agents.judge",
@@ -89,13 +100,19 @@ celery_app.conf.update(
         "hq.paper.*": {"queue": "paper"},
     },
     task_acks_late=True,
+    # An analyst run can take over an hour on a CPU-only machine; without this, Redis would hand the
+    # unacknowledged task to the worker again after the default 1 h and the run would repeat.
+    broker_transport_options={"visibility_timeout": 5 * 3600},
     worker_prefetch_multiplier=1,
     timezone="UTC",
     enable_utc=True,
     result_expires=3600,
     broker_connection_retry_on_startup=True,
     beat_schedule=build_schedule(
-        settings.data_sync_enabled, settings.market_data_provider, settings.claude_judge_interval_minutes
+        settings.data_sync_enabled,
+        settings.market_data_provider,
+        settings.claude_judge_interval_minutes,
+        settings.analysis_interval_minutes if settings.analyst_team_enabled else 0,
     ),
 )
 

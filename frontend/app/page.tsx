@@ -5,7 +5,7 @@ import { fmtClock, fmtTime } from "@/lib/time";
 import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import { JudgeCard } from "@/components/JudgeCard";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import type { EconEvent, JudgeLatest, ProviderStatus, Quote } from "@/lib/types";
+import type { EconEvent, JudgeLatest, AnalysisLatest, ProviderStatus, Quote } from "@/lib/types";
 
 type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
@@ -24,7 +24,7 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers, gold, providers, events, judge] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events, judge, team] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
@@ -33,6 +33,7 @@ export default async function Overview() {
     backendGet<Record<string, ProviderStatus>>("/api/v1/providers"),
     backendGet<EconEvent[]>("/api/v1/calendar?days_back=0&days_ahead=2&min_importance=high"),
     backendGet<JudgeLatest>("/api/v1/judge/XAUUSD/latest"),
+    backendGet<AnalysisLatest>("/api/v1/analysis/XAUUSD/latest"),
   ]);
 
   return (
@@ -66,7 +67,8 @@ export default async function Overview() {
               <Row k="mode" v={info.data.trading_mode.toUpperCase()} />
               <Row k="broker execution" v={info.data.broker_execution} />
               <Row k="final judge" v={judge.ok && judge.data.judge.configured && judge.data.judge.enabled ? `Claude (${judge.data.judge.model})` : "off"} />
-              <Row k="other cloud LLMs" v={info.data.cloud_llm_enabled ? "enabled" : "disabled"} />
+              <Row k="analyst team" v={team.ok ? (team.data.team.enabled ? `${team.data.team.roles.length} roles · ${team.data.run ? `last run ${team.data.run.status}` : "no run yet"}` : "off") : "—"} />
+              <Row k="cloud LLMs for analysts" v={info.data.cloud_llm_enabled ? "enabled" : "disabled (local only)"} />
               <Row k="server time" v={fmtTime(info.data.server_time_utc)} />
             </>
           ) : (

@@ -66,6 +66,36 @@ docker compose down -v           # DESTROYS database and redis volumes
 - A verdict marked **Not judged** means the snapshot failed validation (for example stale data), so Claude was not called. **Judge failed** shows the reason: `auth_error` (wrong key), `rate_limited`, `refused`, `invalid verdict`, `unavailable`.
 - The dashboard cannot trigger a verdict: the browser proxy is read-only, so page visits never spend API credit.
 
+## AI analyst team
+
+- **Model:** the analysts use `OLLAMA_DEFAULT_MODEL` (default `mistral-nemo:latest`). Install it on the host with `ollama pull mistral-nemo`. Ollama 0.5 or later is needed (structured outputs). The Model Management page shows whether the model is installed.
+- **Schedule:** a full run (7 specialists, Risk Officer, Strategist, then one Claude verdict) every `ANALYSIS_INTERVAL_MINUTES` (60) while the market is open. Each run makes 9 local calls (more if a reply needs a correction) and 1 Claude call.
+- **Run now:** `POST /api/v1/analysis/XAUUSD` with the `X-API-Key` header. Poll `GET /api/v1/sync/result/{task_id}`. In PowerShell:
+
+  ```powershell
+  $k = (Get-Content .env | Select-String '^API_KEY=').ToString().Split('=',2)[1]
+  Invoke-RestMethod -Method Post -Headers @{'X-API-Key'=$k} http://localhost:8000/api/v1/analysis/XAUUSD
+  ```
+
+- **Check that the real model works (the Phase 3 exit test).** This runs the nine roles on your real data without calling Claude:
+
+  ```bash
+  docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s
+  ```
+
+- **Reading a report:**
+  - **withdrawn** means the role produced no valid report. The card shows why: model not installed, Ollama unreachable, invalid output after one correction, or the time budget ran out.
+  - **estimate** marks facts inferred from price alone (liquidity zones) or statistics from small samples.
+- **Choosing models:**
+  - Per role: `ROLE_MODELS={"technical":"local-llama3.1-8b"}`.
+  - Fallbacks: `LLM_FALLBACK_MODELS=["local-llama3.1-8b"]`.
+  - New models go in `backend/app/llm/models.yaml`, then rebuild the backend image.
+  - A cloud model for an analyst needs both `approved: true` in the registry and `CLOUD_LLM_ENABLED=true`.
+- **Slow machine:**
+  - If runs hit `ANALYSIS_MAX_MINUTES` (90), raise it, raise `ANALYSIS_INTERVAL_MINUTES`, or use a smaller model.
+  - `LLM_LOCAL_TIMEOUT_SECONDS` (600) limits one generation.
+- **Usage:** `GET /api/v1/llm/usage?hours=24`, or the Model Management page. Every call is recorded, including failures and Claude's verdicts.
+
 ## Ollama
 
 Ollama runs natively on the host, outside Docker, on every OS. Containers reach it at `http://host.docker.internal:11434`, which Docker Desktop provides on macOS and Windows; Compose adds it on Linux.

@@ -30,7 +30,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://host.docker.internal:11434"
     ollama_timeout_seconds: float = 5.0
-    ollama_default_model: str = "llama3.1:8b"
+    ollama_default_model: str = "mistral-nemo:latest"
 
     # --- Market data / news providers (Phase 2). Credentials stay server-side. ---
     # Primary source of prices and candles. Twelve Data is the default; OANDA v20 remains supported.
@@ -65,8 +65,31 @@ class Settings(BaseSettings):
     # Enables the beat schedules for data sync. Jobs still skip providers without credentials.
     data_sync_enabled: bool = True
 
-    # Cloud LLMs are disabled unless explicitly enabled and approved (Phase 3).
+    # Cloud LLMs for analyst roles are off unless enabled here AND approved in the model registry.
+    # (The final judge is Claude regardless; see below.)
     cloud_llm_enabled: bool = False
+
+    # --- AI analyst team (Phase 3). Models are ids from the registry file (app/llm/models.yaml). ---
+    analyst_team_enabled: bool = True
+    model_registry_file: str = ""  # empty = the bundled app/llm/models.yaml
+    analyst_model: str = "local-default"  # every analyst role, unless overridden in role_models
+    strategist_model: str = "local-default"  # disagreement resolution; may be a cloud model
+    role_models: dict[str, str] = {}  # e.g. {"technical": "local-llama3.1-8b"}
+    llm_fallback_models: list[str] = []  # tried in order when the assigned model fails
+    llm_local_timeout_seconds: float = 600.0  # one local generation; CPU-only machines are slow
+    llm_cloud_timeout_seconds: float = 180.0
+    ollama_num_ctx: int = 8192
+    ollama_keep_alive: str = "10m"
+    # A whole team run stops starting new roles after this many minutes (the rest are withdrawn).
+    analysis_max_minutes: int = 90
+    analysis_interval_minutes: int = 60  # scheduled run (analysts + Claude's verdict); 0 = on demand
+
+    # --- Risk Officer's deterministic rules ---
+    paper_reference_equity: float = 10_000.0  # USD; sizes the example position until Phase 6
+    risk_per_trade_pct: float = 1.0
+    risk_stop_atr_multiple: float = 1.5  # stop distance in H4 ATRs
+    risk_min_rr: float = 1.5
+    risk_event_blackout_hours: float = 2.0
 
     # --- Claude as the final judge of market direction (approved by the user). ---
     # Runs only when ANTHROPIC_API_KEY is set. It produces a research verdict; it never places trades.
