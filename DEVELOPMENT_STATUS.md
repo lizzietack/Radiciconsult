@@ -108,6 +108,11 @@ Last updated: 2026-12-03 (UTC)
 - **News de-duplication counted duplicates as new inserts.** With SQLAlchemy 2.1, an ORM `INSERT … ON CONFLICT DO NOTHING` reports the client-side id even when nothing was inserted, and `rowcount` is -1. The integration test caught it. Fixed by executing on the Core connection with a literal `RETURNING`.
 - **Old quotes were stored as permanently "rejected".** Ingest marked a stale quote as rejected, so the snapshot reported "missing" instead of "stale". Staleness depends on when data is read, so it is now evaluated by readers such as the snapshot builder, not stored with the record.
 - **The beat schedule silently ignored new jobs** because of how Celery applies configuration. Fixed by building the whole schedule up front.
+- **The Windows scripts failed under Windows PowerShell 5.1** (found on the user's first Windows run). With `$ErrorActionPreference = "Stop"`, any Docker stderr output, such as "daemon not running", aborted the script with a raw `NativeCommandError` instead of a clear message. The backup and restore scripts also passed arguments containing embedded double quotes, which 5.1 mangles. Fixed:
+  - All scripts now use `Continue` with explicit `$LASTEXITCODE` checks.
+  - `start.ps1` checks that Docker is running first and explains what to do if it isn't.
+  - Restore runs from a script file instead of a quoted argument.
+  - The earlier testing under PowerShell 7 did not reproduce the 5.1 behaviour, which is why this was missed.
 - **Missing keys flooded the logs** with a warning every 15 s. They are now logged at debug level, and the dashboard shows the state.
 
 ### Limitations: please read

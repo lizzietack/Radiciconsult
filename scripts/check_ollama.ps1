@@ -1,4 +1,6 @@
 # Verify native Ollama from the host and from inside the Docker network (Windows).
+# "Continue" so docker's stderr output cannot abort the script under Windows PowerShell 5.1.
+$ErrorActionPreference = "Continue"
 Set-Location (Join-Path $PSScriptRoot "..")
 $url = if ($env:OLLAMA_HOST_URL) { $env:OLLAMA_HOST_URL } else { "http://localhost:11434" }
 try {
@@ -9,6 +11,13 @@ try {
 } catch {
     Write-Host "Host: Ollama NOT reachable at $url. Start the Ollama app or run: ollama serve"
     exit 1
+}
+
+# The container-side check only applies once the stack is running.
+docker info 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "  (Docker not running: skipped the check from inside containers)"
+    exit 0
 }
 $backend = docker compose ps backend -q 2>$null
 if ($backend) {
