@@ -5,7 +5,7 @@ Last updated: 2026-12-03 (UTC)
 | Phase | Status |
 |---|---|
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
-| 2 Market intelligence | **Built and tested, apart from real-data verification.** Every adapter, validation rule, storage path and page is built and tested. Fetching real data still needs your API keys; see "Limitations" below. |
+| 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
 | 3 AI analyst team | Not started |
 | 4 Debate & consensus | Partly started: **the final judge (Claude) is built and tested**, ahead of the analysts and debate. See "Claude as the final judge" below. |
 | 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
@@ -19,12 +19,12 @@ Last updated: 2026-12-03 (UTC)
 
 | Criterion | State |
 |---|---|
-| Starts through Docker Compose | Met in the sandbox (Linux). Not yet run on macOS or Windows. |
+| Starts through Docker Compose | Met on Linux (sandbox) and **Windows** (user's PC, Docker Desktop). Not yet run on macOS. |
 | Connects to Ollama | Connection only, tested against the Ollama container image. No inference has run. |
-| Connects to at least one real XAUUSD provider | **Working on the user's PC** (Twelve Data quotes and candles seen on the dashboard, 2026-12-03); live test suite not yet run there. Previously: **not yet met.** Twelve Data is now the default XAUUSD source (OANDA remains as an alternative). Its adapter is built, its host is reachable, and a live test confirms the real API's rejection of an invalid key is mapped correctly. No real candles have been fetched, because no key was available in this session. |
-| Retrieves verifiable financial news | **Working on the user's PC** (Finnhub news sync ok, 2026-12-03). Previously not met. The Finnhub adapter is built and the host is reachable. |
+| Connects to at least one real XAUUSD provider | **Met** (2026-12-03, user's Windows PC): Twelve Data live tests pass for all 7 timeframes and the quote, with every series passing validation and fresh. |
+| Retrieves verifiable financial news | **Met** (2026-12-03): the Finnhub live test passes (every item has a source URL and timestamp), and news is syncing on the dashboard. |
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
-| Final judgement by Claude | **Built, not yet run against the real API.** Tested with a simulated client; the real API's rejection of an invalid key is verified. A real verdict needs your `ANTHROPIC_API_KEY`. |
+| Final judgement by Claude | **Working** (2026-12-03): first real verdict on XAUUSD, NO_TRADE at 45% confidence, with reasoning that cites the real price action, FRED real yields and a news headline. |
 | All other criteria | Phase 3 and later |
 
 ---
@@ -61,15 +61,26 @@ You asked for Claude to make the final judgement of market direction. It is buil
 
 ### First real run (user's Windows PC, 2026-12-03)
 
-- **Working with real data:** Twelve Data quotes and M5–H1 candles (XAUUSD 3746.56), Finnhub news, Ollama with `mistral-nemo:latest`, all four workers. This is the first evidence of a real XAUUSD provider and real news. The live test suite has not yet been run there.
+- **Working with real data:** Twelve Data quotes and M5–H1 candles (XAUUSD 3746.56), Finnhub news, Ollama with `mistral-nemo:latest`, all four workers. This is the first evidence of a real XAUUSD provider and real news.
 - **The judge correctly refused to run:** the snapshot was rejected because H4/D1/W1 had no data, so NO_TRADE was recorded and no API call was made.
 - **Cause, fixed:** those timeframes sync every 2 h (credit budget), so a fresh install waited up to 2 h for them. Now, when the scheduler starts, it back-fills every empty series straight away (waiting out the per-minute credit limit if needed) and refreshes FRED, news and calendar once, so the provider panel no longer shows results left over from before the keys were added. 2 new tests.
 - A missing series is no longer reported twice ("missing" and "invalid").
 - FRED showed "not configured" on that machine: its key was not being read from `.env`.
 
-### Limitations: please read
+### Verified with real data (user's Windows PC, 2026-12-03)
 
-- **No real verdict has been produced.** Your key is on your machine, not in this session. Until a real verdict appears on your dashboard, the judge is unverified end to end.
+| Check | Result |
+|---|---|
+| Live tests: Twelve Data XAUUSD candles M5, M15, M30, H1, H4, D1, W1 (each series passes validation and is fresh) and the quote | **Pass**. This also settles the open question about Twelve Data's 4-hour bar alignment: it matches. |
+| Live tests: FRED 10-year yield; Finnhub news sourced and timestamped | **Pass** |
+| Live tests: invalid-key mapping for Twelve Data, OANDA, FRED, Finnhub and Anthropic | **Pass** |
+| Finnhub economic calendar | **Not in the user's plan** (`access_denied`; the test is skipped by design). FRED release dates are used instead, and the NFP release showed in the events panel. |
+| OANDA tests | Skipped: no OANDA token (not used) |
+| Startup back-fill | Worked: H4, D1 and W1 filled within a minute of startup |
+| First real Claude verdict | NO_TRADE, 45% confidence, with reasoning grounded in the stored data |
+| Twelve Data credits used by startup and back-fill | 22 of 800 for the day |
+
+### Limitations: please read
 - **Until Phase 3, Claude judges the raw data alone.** There are no analyst reports or debate yet; the prompt says so.
 - **The verdict is only as good as the data.** With Twelve Data's free plan, the quote can be up to 5 minutes old and only gold is synced.
 - **Cost figures are estimates.** The stored token usage per verdict will show the real cost.
@@ -182,16 +193,10 @@ OANDA issued only an MT5 demo login, which has no v20 REST API, so Twelve Data (
 
 ### Limitations: please read
 
-- **No real market data has been fetched yet.** This session could not store credentials. Once your keys are in `.env`, verify with:
-  ```bash
-  docker compose exec -e LIVE_PROVIDER_TESTS=1 backend pytest tests/live -v
-  ```
-  Then check the Data providers panel on the Overview. Until those tests pass on your machine, the acceptance criteria for real data remain unmet.
-- **Twelve Data's 4-hour bar alignment is unverified.** Our validation requires H4 bars to start at 00, 04, 08 … UTC. If Twelve Data aligns them differently, those bars are rejected, the snapshot reports H4 as invalid, and the live H4 test fails. That would be visible, not hidden, and fixable, but it can only be checked with your key.
 - **Twelve Data gives no bid/ask and no volume** for gold. Spread-based features (Phase 6 paper fills) will need a configured spread assumption or a second provider.
 - **The free plan limits polling.** Quotes are up to about 5 minutes old, and only XAUUSD is synced by default.
 - **OANDA (if used) needs a v20 API token**, which MT4/MT5 demo logins don't include, and XAU_USD availability depends on the account's region.
-- **The Finnhub economic calendar may need a paid plan.** Without it, the calendar shows only FRED's US release *dates*, with no times, forecasts or other countries.
+- **The Finnhub economic calendar is not in your plan** (confirmed 2026-12-03). Without it, the calendar shows only FRED's US release *dates*, with no times, forecasts or other countries.
 - **FRED's dollar index is the Fed's Broad Dollar Index, not ICE DXY.** Yields are daily, not intraday.
 - **Market holidays are not modelled.** On a holiday, missing bars appear as warnings.
 - **Polling only, no streaming.** Quote latency is up to about 5 min with Twelve Data's free plan (15 s with OANDA).

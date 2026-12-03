@@ -65,7 +65,8 @@ export default async function Overview() {
             <>
               <Row k="mode" v={info.data.trading_mode.toUpperCase()} />
               <Row k="broker execution" v={info.data.broker_execution} />
-              <Row k="cloud LLMs" v={info.data.cloud_llm_enabled ? "enabled" : "disabled"} />
+              <Row k="final judge" v={judge.ok && judge.data.judge.configured && judge.data.judge.enabled ? `Claude (${judge.data.judge.model})` : "off"} />
+              <Row k="other cloud LLMs" v={info.data.cloud_llm_enabled ? "enabled" : "disabled"} />
               <Row k="server time" v={fmtTime(info.data.server_time_utc)} />
             </>
           ) : (
