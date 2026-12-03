@@ -87,6 +87,15 @@ Used only when `MARKET_DATA_PROVIDER=oanda`. It needs a **v20 REST API token**. 
   - When access is available, events include exact UTC times, impact, actual, forecast and previous values.
 - **Limits:** the free tier allows about 60 calls per minute. Our usage is a few calls every 5 minutes.
 
+### Anthropic API (Claude): the final judge
+
+- **Key:** create one at platform.claude.com under *API keys* and set `ANTHROPIC_API_KEY`. This is a pay-as-you-go API account; a Claude.ai chat subscription does not include API usage.
+- **What we use:** the Messages API, one request per verdict, with JSON-schema structured output and server-side refusal fallback. Model `claude-opus-5-5` by default (`CLAUDE_JUDGE_MODEL`), effort `high` (`CLAUDE_JUDGE_EFFORT`).
+- **Cost (estimate, not yet measured on real data):** a verdict sends roughly 6,000-10,000 input tokens and produces a few thousand output tokens including reasoning. At $4 / $20 per million input / output tokens that is roughly **$0.05-0.20 per verdict**. The defaults (hourly while the market is open, capped at 24 a day) put a full trading day at roughly **$1-5**. Real usage is stored with every verdict, so it can be checked.
+- **Controls:** `CLAUDE_JUDGE_INTERVAL_MINUTES` (0 = on request only), `CLAUDE_JUDGE_MAX_CALLS_PER_DAY`, `CLAUDE_JUDGE_EFFORT` (lower = cheaper), `CLAUDE_JUDGE_ENABLED=false` to turn it off.
+- **Privacy:** each verdict sends the market snapshot (prices, macro series, events, headlines) to Anthropic. No credentials, account data or paper positions are sent.
+- **Verified:** the real API's rejection of an invalid key is mapped to `auth_error`. A real verdict still has to be run with your key.
+
 ## Not used yet
 
 | Need | Options for later |

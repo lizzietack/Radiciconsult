@@ -122,3 +122,24 @@ class MarketSnapshotRow(Base):
     payload: Mapped[dict] = mapped_column(JSONB)
     data_quality: Mapped[dict] = mapped_column(JSONB)
     validation_status: Mapped[str] = mapped_column(String(16))
+
+
+class JudgeVerdictRow(Base):
+    """Claude's final judgement of market direction for one snapshot (append-only)."""
+
+    __tablename__ = "judge_verdicts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    instrument: Mapped[str] = mapped_column(String(16), index=True)
+    snapshot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # ok | skipped (inputs failed validation; no API call) | error
+    status: Mapped[str] = mapped_column(String(16))
+    direction: Mapped[str] = mapped_column(String(16))  # BULLISH | BEARISH | NEUTRAL | NO_TRADE
+    confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    verdict: Mapped[dict] = mapped_column(JSONB, default=dict)
+    requested_model: Mapped[str] = mapped_column(String(64))
+    served_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    effort: Mapped[str] = mapped_column(String(16))
+    usage: Mapped[dict] = mapped_column(JSONB, default=dict)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

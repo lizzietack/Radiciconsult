@@ -3,8 +3,9 @@ import { Panel, Row, Status, Unavailable } from "@/components/ui";
 import { backendGet } from "@/lib/backend";
 import { fmtClock, fmtTime } from "@/lib/time";
 import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
+import { JudgeCard } from "@/components/JudgeCard";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import type { EconEvent, ProviderStatus, Quote } from "@/lib/types";
+import type { EconEvent, JudgeLatest, ProviderStatus, Quote } from "@/lib/types";
 
 type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
@@ -23,7 +24,7 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers, gold, providers, events] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events, judge] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
@@ -31,6 +32,7 @@ export default async function Overview() {
     backendGet<GoldSummary>("/api/v1/market/summary/XAUUSD"),
     backendGet<Record<string, ProviderStatus>>("/api/v1/providers"),
     backendGet<EconEvent[]>("/api/v1/calendar?days_back=0&days_ahead=2&min_importance=high"),
+    backendGet<JudgeLatest>("/api/v1/judge/XAUUSD/latest"),
   ]);
 
   return (
@@ -127,7 +129,9 @@ export default async function Overview() {
         <Panel title="Data providers" testId="panel-providers">
           {providers.ok ? <ProviderStatusList providers={providers.data} /> : <Status ok={false} label={`Unavailable (${providers.error})`} />}
         </Panel>
-        <Panel title="Latest AI consensus"><Unavailable what="Consensus (Phase 4)" /></Panel>
+        <Panel title="Claude's judgement · XAUUSD" testId="panel-judge">
+          {judge.ok ? <JudgeCard data={judge.data} /> : <Status ok={false} label={`Unavailable (${judge.error})`} />}
+        </Panel>
         <Panel title="Upcoming high-impact events (48h)" testId="panel-events">
           {events.ok && events.data.length ? (
             <ul className="space-y-1.5">

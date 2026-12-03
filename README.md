@@ -24,6 +24,7 @@ Runs on **macOS, Windows and Linux** with Docker. Current status is in [`DEVELOP
    - **Twelve Data** API key (gold prices and candles; the free plan works). OANDA's v20 API is supported as an alternative.
    - **FRED** API key (yields, real yields, inflation, dollar index proxy)
    - **Finnhub** API key (news; the economic calendar if your plan includes it)
+   - **Anthropic** API key (optional): Claude gives the final judgement of market direction. Billed per use; see the cost estimate in the same document.
 3. Start the stack. On first run this creates `.env` with a generated API key and database password.
 
    macOS / Linux:

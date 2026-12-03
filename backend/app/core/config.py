@@ -68,6 +68,16 @@ class Settings(BaseSettings):
     # Cloud LLMs are disabled unless explicitly enabled and approved (Phase 3).
     cloud_llm_enabled: bool = False
 
+    # --- Claude as the final judge of market direction (approved by the user). ---
+    # Runs only when ANTHROPIC_API_KEY is set. It produces a research verdict; it never places trades.
+    anthropic_api_key: SecretStr = Field(default=SecretStr(""))
+    claude_judge_enabled: bool = True
+    claude_judge_model: str = "claude-opus-5-5"
+    claude_judge_effort: Literal["low", "medium", "high", "xhigh", "max"] = "high"
+    # Cost control: hard cap on API calls per UTC day, and the automatic cadence (0 = on demand only).
+    claude_judge_max_calls_per_day: int = 24
+    claude_judge_interval_minutes: int = 60
+
     cors_origins: list[str] = ["http://localhost:3000"]
     display_timezone: str = "Africa/Accra"
 

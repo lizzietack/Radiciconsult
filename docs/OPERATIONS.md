@@ -58,6 +58,14 @@ docker compose down -v           # DESTROYS database and redis volumes
   - Gaps, spikes and stale feeds are flagged as warnings.
   - The trading-session model treats weekend closures and the daily metals break as expected gaps. **Market holidays are not modelled.** A holiday appears as a `missing_bars` warning, never as silently invented data.
 
+## Claude judge
+
+- The Overview and Gold pages show the latest verdict, its confidence, the model that answered and the calls used today.
+- Ask for a verdict now (counts toward the daily cap): `POST /api/v1/judge/XAUUSD` with the `X-API-Key` header. The response has a `task_id`; poll `GET /api/v1/sync/result/{task_id}`.
+- History: `GET /api/v1/judge/XAUUSD?limit=20`. Every verdict, skip and error is kept (the table is append-only).
+- A verdict marked **Not judged** means the snapshot failed validation (for example stale data), so Claude was not called. **Judge failed** shows the reason: `auth_error` (wrong key), `rate_limited`, `refused`, `invalid verdict`, `unavailable`.
+- The dashboard cannot trigger a verdict: the browser proxy is read-only, so page visits never spend API credit.
+
 ## Ollama
 
 Ollama runs natively on the host, outside Docker, on every OS. Containers reach it at `http://host.docker.internal:11434`, which Docker Desktop provides on macOS and Windows; Compose adds it on Linux.

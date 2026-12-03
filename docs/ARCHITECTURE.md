@@ -253,7 +253,9 @@ collect_data → validate_data ──(invalid/stale)──► abort_no_trade
                      ▼
                reassessment  (each analyst: maintain | revise | withdraw; originals kept)
                      ▼
-               weighted_vote (deterministic)
+               weighted_vote (deterministic; kept as a reference and cross-check)
+                     ▼
+               claude_judge  (final direction; reads snapshot + reports + debate + vote)
                      ▼
                risk_review   (deterministic rules + narrative) ──veto──► decision=NO_TRADE/WAIT
                      ▼
@@ -266,6 +268,30 @@ rounds), `errors`. Each node persists its output before transitioning, so a
 crashed run is resumable/auditable. A breaking-news event of configured
 importance during a run sets `invalidated_by_news` and forces the strategist to
 re-collect data or conclude NO_TRADE.
+
+### 8a. Claude as the final judge (decided 2026-12-03 at the user's request)
+
+The final direction is decided by Claude through the Anthropic API, not by the vote alone.
+
+* **Inputs:** the validated market snapshot (quote, H1/H4/D1/W1 candles, FRED macro, high-impact
+  events, headlines, data-quality report) and, from Phase 3, every analyst report, the debate log and
+  the weighted vote. Headlines are delimited and marked as third-party text the judge must not obey.
+* **Output:** a structured verdict enforced by the API's JSON-schema output: direction
+  (BULLISH / BEARISH / NEUTRAL / NO_TRADE), confidence 0-100, horizon, summary, key drivers, risks,
+  the invalidation level, and data concerns. It is validated again on receipt and stored append-only
+  in `judge_verdicts` with the model that served it, token usage and the request id.
+* **Gates around it:**
+  - A rejected snapshot never reaches Claude; NO_TRADE is recorded instead.
+  - A refusal, truncated reply, invalid output or API failure is recorded as an error with
+    direction NO_TRADE. Nothing is guessed.
+  - A daily call cap (default 24) and a schedule that pauses while the market is closed bound cost.
+  - The Risk Officer's veto still applies after the judge (Phase 4). The judge never places orders.
+* **Model:** `claude-opus-5-5` at effort `high` by default (configurable). Server-side refusal
+  fallback (`fallbacks: "default"`) is on, so a safety decline is retried on Anthropic's default
+  fallback model; the stored `served_model` shows which model answered.
+* **Until Phase 3 exists** the judge rules on the snapshot directly, and says so in its prompt.
+* **Data leaving the machine:** each verdict sends the snapshot to Anthropic. Credentials, the
+  database and paper positions are never sent.
 
 ---
 
@@ -299,7 +325,7 @@ score = Σ wᵢ·dᵢ·confᵢ / Σ wᵢ
   adapters implementing `chat(messages, schema, max_tokens) -> Result`.
 * Task classes: `routine_report`, `extraction`, `debate`, `arbitration`.
   Default: local for the first two, cloud (if configured *and approved*) for the
-  last two, else local.
+  last two, else local. The final judgement is always Claude (section 8a).
 * Per-role manual override via `role_model_assignments`.
 * Fallback chain only within the approved set; an unapproved provider is never
   used, and every fallback is logged to `model_usage` and surfaced in the UI.

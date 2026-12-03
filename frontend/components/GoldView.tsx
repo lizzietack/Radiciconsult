@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
 import { CandleChart } from "@/components/CandleChart";
+import { JudgeCard } from "@/components/JudgeCard";
 import { Panel, Row, Status } from "@/components/ui";
 import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
-import type { CandleSeries, EconEvent, Macro, ProviderStatus, Quote } from "@/lib/types";
+import type { CandleSeries, EconEvent, JudgeLatest, Macro, ProviderStatus, Quote } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
 import { useApi } from "@/lib/useApi";
 
@@ -19,6 +20,7 @@ export function GoldView() {
   const macro = useApi<Macro[]>("market/macro", 300_000);
   const events = useApi<EconEvent[]>("calendar?days_back=0&days_ahead=7&min_importance=high", 300_000);
   const providers = useApi<Record<string, ProviderStatus>>("providers", 60_000);
+  const judge = useApi<JudgeLatest>("judge/XAUUSD/latest", 60_000);
   const q = summary.data?.quote;
   const src = candles.data?.provider ?? q?.provider ?? marketProvider(providers.data);
   const d = summary.data?.daily;
@@ -76,6 +78,9 @@ export function GoldView() {
           )}
         </Panel>
         <div className="space-y-4">
+          <Panel title="Claude's judgement" testId="panel-judge">
+            {judge.data ? <JudgeCard data={judge.data} full /> : <p className="text-slate-500">{judge.loading ? "Loading…" : `Unavailable (${judge.error})`}</p>}
+          </Panel>
           <Panel title="Intermarket (FRED, daily)">
             {macro.data && macro.data.length ? (
               macro.data.filter((m) => MACRO_KEYS.includes(m.series_id)).map((m) => (

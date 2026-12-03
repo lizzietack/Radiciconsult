@@ -22,7 +22,7 @@ def test_ready_reports_db_and_redis():
     assert r.status_code == 200, r.text
     checks = r.json()["checks"]
     assert checks["database"]["ok"] and checks["redis"]["ok"]
-    assert checks["database"]["migration"] == "0003"
+    assert checks["database"]["migration"] == "0004"
 
 
 def test_timescaledb_enabled():
@@ -86,3 +86,14 @@ def test_providers_report_not_configured_without_keys():
     for p in r.values():
         if not p["configured"]:
             assert p["state"] == "not_configured"
+
+
+def test_judge_endpoints():
+    h = {"X-API-Key": KEY}
+    r = httpx.get(f"{BASE}/api/v1/judge/XAUUSD/latest", headers=h, timeout=10)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == {"judge", "verdict"}
+    assert body["judge"]["model"] and "configured" in body["judge"]
+    assert httpx.get(f"{BASE}/api/v1/judge/NOPE/latest", headers=h).status_code == 404
+    assert httpx.get(f"{BASE}/api/v1/judge/XAUUSD/latest").status_code == 401

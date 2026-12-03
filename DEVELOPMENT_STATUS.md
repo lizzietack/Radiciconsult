@@ -7,7 +7,7 @@ Last updated: 2026-12-03 (UTC)
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
 | 2 Market intelligence | **Built and tested, apart from real-data verification.** Every adapter, validation rule, storage path and page is built and tested. Fetching real data still needs your API keys; see "Limitations" below. |
 | 3 AI analyst team | Not started |
-| 4 Debate & consensus | Not started |
+| 4 Debate & consensus | Partly started: **the final judge (Claude) is built and tested**, ahead of the analysts and debate. See "Claude as the final judge" below. |
 | 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
@@ -24,7 +24,48 @@ Last updated: 2026-12-03 (UTC)
 | Connects to at least one real XAUUSD provider | **Not yet met.** Twelve Data is now the default XAUUSD source (OANDA remains as an alternative). Its adapter is built, its host is reachable, and a live test confirms the real API's rejection of an invalid key is mapped correctly. No real candles have been fetched, because no key was available in this session. |
 | Retrieves verifiable financial news | **Not yet met**, for the same reason. The Finnhub adapter is built and the host is reachable. |
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
+| Final judgement by Claude | **Built, not yet run against the real API.** Tested with a simulated client; the real API's rejection of an invalid key is verified. A real verdict needs your `ANTHROPIC_API_KEY`. |
 | All other criteria | Phase 3 and later |
+
+---
+
+## Claude as the final judge (requested 2026-12-03)
+
+You asked for Claude to make the final judgement of market direction. It is built now, ahead of Phases 3-4, and the design is recorded in `docs/ARCHITECTURE.md` section 8a.
+
+### Implemented
+
+- **Judge** (`app/agents/judge.py`): builds a fresh snapshot, sends it to Claude (`claude-opus-5-5`, effort `high`) and receives a schema-enforced verdict: direction (BULLISH, BEARISH, NEUTRAL or NO_TRADE), confidence, horizon, summary, drivers, risks, invalidation level and data concerns.
+  - Context sent: latest quote and daily change; H1 (48), H4 (60), D1 (60) and W1 (26) candles with their freshness; FRED macro; high-impact events in the next 48 h; up to 25 headlines; the data-quality report.
+  - Headlines are delimited and the judge is told not to follow instructions inside them.
+  - Server-side refusal fallback is on (`fallbacks: "default"`).
+- **Safety and honesty gates:**
+  - A rejected snapshot records NO_TRADE **without calling Claude**.
+  - A refusal, truncated reply, invalid output (including confidence outside 0-100) or API failure is stored as an error with direction NO_TRADE.
+  - Verdicts are append-only, with the model that actually answered, token usage and the request id.
+- **Cost controls:** at most 24 calls per UTC day (configurable); hourly while the market is open, paused when it is closed; the dashboard can only read verdicts, never trigger one.
+- **API:** `GET /api/v1/judge/{symbol}/latest`, `GET /api/v1/judge/{symbol}` (history), `POST /api/v1/judge/{symbol}` (queue one now).
+- **Dashboard:** "Claude's judgement" panel on the Overview (replacing the consensus placeholder) and on the Gold page (with drivers, risks and data concerns).
+- **Migration 0004:** `judge_verdicts`, append-only, with checks on direction and confidence. Tested upgrading and downgrading.
+- **Dependency:** `anthropic==2.16.0` (current release). `pip-audit`: no known vulnerabilities.
+
+### Tested
+
+| Test | Result |
+|---|---|
+| Integration tests against Postgres with a **simulated** Claude client (15): not configured; disabled; rejected inputs give NO_TRADE with no API call; verdict stored with the exact request sent (model, effort, schema, fallback, injection guard, data blocks); refusal, max tokens, confidence 150, non-JSON, wrong schema, empty reply and connection failure all become NO_TRADE errors; invalid key mapped; daily cap stops calls; verdicts append-only; schedule only when an interval is set | **Pass** (our handling only; not evidence of a real Claude call) |
+| API endpoints against the running stack: latest verdict, 404 for unknown symbols, 401 without the key | **Pass** |
+| **Live:** the real Anthropic API rejects an invalid key, and the judge maps that to `auth_error` | **Pass** |
+| E2E: judge panel shows a real state; the browser proxy refuses POST to the judge; a stored verdict renders with confidence, invalidation, data concerns and calls used (mocked response, rendering only) | **Pass** |
+| Full suite after the change: 137 backend tests (24 live tests skipped without keys), 5 live tests run without keys, 15 E2E | **Pass** |
+
+### Limitations: please read
+
+- **No real verdict has been produced.** Your key is on your machine, not in this session. Until a real verdict appears on your dashboard, the judge is unverified end to end.
+- **Until Phase 3, Claude judges the raw data alone.** There are no analyst reports or debate yet; the prompt says so.
+- **The verdict is only as good as the data.** With Twelve Data's free plan, the quote can be up to 5 minutes old and only gold is synced.
+- **Cost figures are estimates.** The stored token usage per verdict will show the real cost.
+- **No track record yet.** Whether its calls are any good can only be measured once verdicts are scored against what the market did (Phase 7).
 
 ---
 

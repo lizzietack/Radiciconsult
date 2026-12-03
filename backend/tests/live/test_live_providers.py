@@ -54,6 +54,19 @@ async def test_twelvedata_rejects_invalid_key_as_auth_error():
     await c.aclose()
 
 
+def test_anthropic_rejects_invalid_key_and_judge_maps_it():
+    import anthropic
+
+    from app.agents.judge import _api_error
+
+    c = anthropic.Anthropic(api_key="sk-ant-invalid", max_retries=0)
+    with pytest.raises(anthropic.AuthenticationError) as e:
+        c.messages.create(
+            model="claude-opus-5-5", max_tokens=16, messages=[{"role": "user", "content": "ping"}]
+        )
+    assert _api_error(e.value).startswith("auth_error")
+
+
 async def test_fred_rejects_invalid_key_as_bad_request():
     c = FredClient("invalid")
     with pytest.raises(ProviderBadResponse, match="api_key"):

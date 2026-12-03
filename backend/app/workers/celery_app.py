@@ -18,7 +18,12 @@ celery_app = Celery(
     "hq",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks", "app.workers.data_tasks", "app.workers.signals"],
+    include=[
+        "app.workers.tasks",
+        "app.workers.data_tasks",
+        "app.workers.agent_tasks",
+        "app.workers.signals",
+    ],
 )
 
 
@@ -57,10 +62,20 @@ def _data_schedule(market_provider: str = "oanda") -> dict:
     return sched
 
 
-def build_schedule(data_sync_enabled: bool, market_provider: str = "oanda") -> dict:
+def build_schedule(
+    data_sync_enabled: bool, market_provider: str = "oanda", judge_interval_minutes: int = 0
+) -> dict:
     sched = {f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0} for q in QUEUES}
     if data_sync_enabled:
         sched |= _data_schedule(market_provider)
+    if judge_interval_minutes > 0:
+        # Claude's verdict on gold. Skips (no API call) when the market is closed or no key is set.
+        sched["judge-XAUUSD"] = {
+            "task": "hq.agents.judge",
+            "schedule": judge_interval_minutes * 60.0,
+            "kwargs": {"symbol": "XAUUSD", "scheduled": True},
+            "options": {"expires": judge_interval_minutes * 60.0 * 0.9},
+        }
     return sched
 
 
@@ -78,5 +93,7 @@ celery_app.conf.update(
     enable_utc=True,
     result_expires=3600,
     broker_connection_retry_on_startup=True,
-    beat_schedule=build_schedule(settings.data_sync_enabled, settings.market_data_provider),
+    beat_schedule=build_schedule(
+        settings.data_sync_enabled, settings.market_data_provider, settings.claude_judge_interval_minutes
+    ),
 )
