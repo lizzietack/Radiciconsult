@@ -48,6 +48,14 @@ def _progress(run_id, step: int, role: str) -> None:
         )
 
 
+def is_busy() -> bool:
+    """True while a run is publishing progress (the key expires if the worker dies)."""
+    try:
+        return bool(redis.Redis.from_url(get_settings().redis_url, socket_timeout=2).exists(BUSY_KEY))
+    except redis.RedisError:
+        return True  # cannot tell: do not start a second run
+
+
 def idle() -> None:
     with contextlib.suppress(redis.RedisError):
         redis.Redis.from_url(get_settings().redis_url, socket_timeout=2).delete(BUSY_KEY)

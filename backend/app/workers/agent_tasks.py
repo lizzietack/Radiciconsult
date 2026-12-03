@@ -35,8 +35,13 @@ def run_analysis(symbol: str = "XAUUSD", scheduled: bool = False) -> dict:
                 AnalysisRunRow.status == "running", AnalysisRunRow.started_at >= since
             )
         ).first()
-        if busy:
+        if busy and team.is_busy():
             return {"status": "skipped", "detail": f"run {busy} is still in progress"}
+        # A run marked running with no live progress signal was killed (worker restart): close it.
+        for row in db.scalars(select(AnalysisRunRow).where(AnalysisRunRow.status == "running")).all():
+            row.status, row.finished_at = "failed", datetime.now(UTC)
+            row.error = "run interrupted (worker stopped or restarted)"
+        db.commit()
     try:
         with session_scope() as db:
             return team.run(db, symbol, trigger="scheduled" if scheduled else "manual")
