@@ -140,13 +140,18 @@ def openai_compatible_chat(
     key = spec.api_key()
     if not key:
         raise LLMError("auth", f"{spec.api_key_env} is not set")
+    max_tokens = spec.max_output_tokens or max_tokens
     body = {
         "model": spec.model,
         "messages": [{"role": "system", "content": system}, *messages],
-        "max_tokens": max_tokens,
+        spec.token_param: max_tokens,
         "temperature": 0.2,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "report", "schema": schema}},
-    }
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "report", "schema": schema, "strict": True},
+        },
+    } | spec.options
+    body = {k: v for k, v in body.items() if v is not None}
     t0 = time.monotonic()
     try:
         with httpx.Client(

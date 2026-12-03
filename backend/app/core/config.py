@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     claude_judge_max_calls_per_day: int = 24
     claude_judge_interval_minutes: int = 60
 
+    # --- OpenAI (registry id "openai"), usable for analyst roles once approved there and enabled here.
+    openai_api_key: SecretStr = Field(default=SecretStr(""))
+    openai_model: str = "gpt-5-mini"
+
     cors_origins: list[str] = ["http://localhost:3000"]
     display_timezone: str = "Africa/Accra"
 

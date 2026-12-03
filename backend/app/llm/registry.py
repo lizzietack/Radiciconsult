@@ -1,12 +1,14 @@
 """Model registry loaded from YAML (see app/llm/models.yaml)."""
 
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 import yaml
+from pydantic import SecretStr
 
 from app.core.config import get_settings
 
@@ -28,14 +30,20 @@ class ModelSpec:
     est_ram_gb: float | None = None
     cost_in_per_mtok: float = 0.0
     cost_out_per_mtok: float = 0.0
+    # ollama: extra model options. openai_compatible: extra request fields (null removes a default).
     options: dict = field(default_factory=dict, hash=False)
+    # openai_compatible only: newer OpenAI models take max_completion_tokens instead of max_tokens.
+    token_param: str = "max_tokens"
+    # Overrides LLM_MAX_OUTPUT_TOKENS for this model: reasoning models spend output tokens on thinking.
+    max_output_tokens: int | None = None
 
     def api_key(self) -> str:
-        """Read from the environment by name. The anthropic key also comes from settings (.env)."""
+        """Read by name: a secret setting of that name (from .env), else the process environment."""
         if not self.api_key_env:
             return ""
-        if self.api_key_env == "ANTHROPIC_API_KEY":
-            return get_settings().anthropic_api_key.get_secret_value()
+        v = getattr(get_settings(), self.api_key_env.lower(), None)
+        if isinstance(v, SecretStr) and v.get_secret_value():
+            return v.get_secret_value()
         return os.environ.get(self.api_key_env, "")
 
     def cost(self, tokens_in: int, tokens_out: int) -> float:
@@ -57,6 +65,9 @@ class ModelSpec:
         }
 
 
+_VAR = re.compile(r"\$\{([A-Z0-9_]+)\}")  # ${OLLAMA_DEFAULT_MODEL}, ${OPENAI_MODEL}: from settings
+
+
 class RegistryError(ValueError):
     pass
 
@@ -67,7 +78,9 @@ def parse(text: str) -> dict[str, ModelSpec]:
     out: dict[str, ModelSpec] = {}
     for m in raw.get("models", []):
         m = dict(m)
-        m["model"] = str(m["model"]).replace("${OLLAMA_DEFAULT_MODEL}", s.ollama_default_model)
+        m["model"] = _VAR.sub(lambda v: str(getattr(s, v[1].lower(), "") or ""), str(m["model"]))
+        if not m["model"]:
+            raise RegistryError(f"model {m.get('id')}: model name is empty")
         if m["provider"] not in ("ollama", "anthropic", "openai_compatible"):
             raise RegistryError(f"model {m.get('id')}: unknown provider {m['provider']!r}")
         if m["provider"] == "ollama" and not m.get("local", True):

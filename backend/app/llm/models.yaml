@@ -3,7 +3,7 @@
 # approved: the user has agreed to this model being used. The router never uses an unapproved model,
 #           not even as a fallback; a role assigned to one fails visibly instead.
 # local:    runs on this machine (Ollama). Cloud models additionally need CLOUD_LLM_ENABLED=true.
-# model:    "${OLLAMA_DEFAULT_MODEL}" is replaced with that setting.
+# model:    "${OLLAMA_DEFAULT_MODEL}", "${OPENAI_MODEL}" are replaced with those settings (.env).
 # api_key_env: for cloud models, the NAME of the .env variable that holds the key (never the key).
 # Costs are USD per million tokens, used to estimate spend; local models cost 0.
 
@@ -42,6 +42,28 @@ models:
     ctx_window: 200000
     cost_in_per_mtok: 4
     cost_out_per_mtok: 20
+
+  - id: openai
+    provider: openai_compatible
+    model: ${OPENAI_MODEL}
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+    local: false
+    # Added at the user's request (2026-12-03) as a fast alternative to CPU-only local models.
+    # Used only if CLOUD_LLM_ENABLED=true and a role is assigned to it (ANALYST_MODEL=openai).
+    approved: true
+    enabled: true
+    token_param: max_completion_tokens
+    # Defaults suit the gpt-5 family (reasoning models). For a non-reasoning model such as
+    # gpt-4.1-mini, delete the options block.
+    max_output_tokens: 6000
+    options:
+      reasoning_effort: low
+      temperature: null
+    ctx_window: 400000
+    # gpt-5-mini list prices; update them if you change OPENAI_MODEL.
+    cost_in_per_mtok: 0.25
+    cost_out_per_mtok: 2
 
   - id: openai-compatible-example
     provider: openai_compatible

@@ -91,6 +91,11 @@ docker compose down -v           # DESTROYS database and redis volumes
   - Fallbacks: `LLM_FALLBACK_MODELS=["local-llama3.1-8b"]`.
   - New models go in `backend/app/llm/models.yaml`, then rebuild the backend image.
   - A cloud model for an analyst needs both `approved: true` in the registry and `CLOUD_LLM_ENABLED=true`.
+  - **OpenAI for the analysts** (registry id `openai`, model from `OPENAI_MODEL`, default `gpt-5-mini`):
+    set `OPENAI_API_KEY`, `CLOUD_LLM_ENABLED=true`, `ANALYST_MODEL=openai` and `STRATEGIST_MODEL=openai`,
+    then `docker compose up -d`. Each role's evidence is sent to OpenAI and billed to that key. To keep a
+    local model as backup, add `LLM_FALLBACK_MODELS=["local-default"]`. For a non-reasoning model (for
+    example `gpt-4.1-mini`), delete the `options` block of the `openai` entry in `app/llm/models.yaml`.
 - **Slow machine:**
   - If runs hit `ANALYSIS_MAX_MINUTES` (90), raise it, raise `ANALYSIS_INTERVAL_MINUTES`, or use a smaller model.
   - `LLM_LOCAL_TIMEOUT_SECONDS` (600) limits one generation.

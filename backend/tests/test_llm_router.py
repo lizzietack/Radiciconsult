@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.agents import analyst, strategist
 from app.agents.roles import ALL_ROLES, SPECIALISTS
@@ -13,7 +14,7 @@ from app.core.config import get_settings
 from app.llm import providers, registry, router
 from app.llm.providers import ChatResult, LLMError
 from app.llm.registry import ModelSpec
-from app.llm.router import InvalidOutput, Router
+from app.llm.router import InvalidOutput, Router, usable
 
 LOCAL = ModelSpec("local-a", "ollama", "mistral-nemo:latest", local=True, approved=True)
 LOCAL_B = ModelSpec("local-b", "ollama", "llama3.1:8b", local=True, approved=True)
@@ -83,6 +84,7 @@ def test_bundled_registry_parses_and_default_model_substituted():
     assert reg["local-default"].model == get_settings().ollama_default_model
     assert reg["local-default"].local and reg["local-default"].approved
     assert not reg["openai-compatible-example"].approved
+    assert reg["openai"].model == get_settings().openai_model and not reg["openai"].local
     assert reg["claude-opus"].cost(1_000_000, 1_000_000) == 24
 
 
@@ -438,3 +440,40 @@ def test_failed_call_records_elapsed_time(cfg):
     fn, db = scripted(LLMError("timeout", "timed out")), FakeDB()
     Router(db, reg=REG, chat_fn=fn, lock_factory=None).complete("quant", "s", [], {}, ok_validate)
     assert db.rows[0].outcome == "timeout" and db.rows[0].latency_ms is not None
+
+
+def test_openai_entry_request_shape(monkeypatch):
+    """The bundled OpenAI entry: key from settings, max_completion_tokens, strict schema, no temperature."""
+    spec = registry.parse(registry.BUNDLED.read_text())["openai"]
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("zz-openai-zz"))
+    assert spec.api_key() == "zz-openai-zz" and "zz-openai-zz" not in json.dumps(spec.public())
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        assert req.headers["Authorization"] == "Bearer zz-openai-zz"
+        assert req.url.host == "api.openai.com"
+        return httpx.Response(
+            200,
+            json={
+                "model": "gpt-x",
+                "choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+            },
+        )
+
+    providers.openai_compatible_chat(
+        spec, "s", [], {"type": "object"}, 1200, transport=httpx.MockTransport(handler)
+    )
+    body = seen[0]
+    assert body["max_completion_tokens"] == 6000 and "max_tokens" not in body
+    assert "temperature" not in body and body["reasoning_effort"] == "low"
+    assert body["response_format"]["json_schema"]["strict"] is True
+
+
+def test_openai_is_cloud_gated(monkeypatch):
+    reg = registry.parse(registry.BUNDLED.read_text())
+    monkeypatch.setattr(get_settings(), "cloud_llm_enabled", False)
+    assert "CLOUD_LLM_ENABLED=false" in usable(reg["openai"], "openai")
+    monkeypatch.setattr(get_settings(), "cloud_llm_enabled", True)
+    assert usable(reg["openai"], "openai") is None
