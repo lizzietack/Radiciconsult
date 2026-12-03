@@ -8,6 +8,7 @@ Each Compose worker service consumes a single queue so workloads stay isolated:
 """
 
 from celery import Celery
+from celery.signals import beat_init
 
 from app.core.config import get_settings
 
@@ -97,3 +98,20 @@ celery_app.conf.update(
         settings.data_sync_enabled, settings.market_data_provider, settings.claude_judge_interval_minutes
     ),
 )
+
+
+STARTUP_TASKS = (
+    "hq.market.backfill_missing",
+    "hq.market.sync_macro",
+    "hq.news.sync_news",
+    "hq.news.sync_calendar",
+)
+
+
+@beat_init.connect
+def _startup_sync(sender=None, **_) -> None:
+    """When the scheduler starts, fill empty series and refresh every provider's status once, rather than
+    waiting for each job's first scheduled slot (up to 6 h for macro)."""
+    if get_settings().data_sync_enabled:
+        for name in STARTUP_TASKS:
+            celery_app.send_task(name)

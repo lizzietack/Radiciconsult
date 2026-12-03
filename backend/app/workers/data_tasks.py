@@ -31,3 +31,8 @@ def sync_news() -> dict:
 @celery_app.task(name="hq.news.sync_calendar", soft_time_limit=120, time_limit=150)
 def sync_calendar() -> dict:
     return asyncio.run(sync.sync_calendar())
+
+
+@celery_app.task(name="hq.market.backfill_missing", soft_time_limit=900, time_limit=960)
+def backfill_missing() -> dict:
+    return asyncio.run(sync.backfill_missing())

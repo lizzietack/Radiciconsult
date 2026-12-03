@@ -3,6 +3,7 @@
 Each job is safe to run repeatedly. Provider failures are recorded, never converted into data.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,7 @@ from app.data.providers.finnhub import FinnhubClient
 from app.data.providers.fred import FredClient
 from app.data.providers.oanda import OandaClient
 from app.data.providers.twelvedata import TwelveDataClient
+from app.data.timeframes import TIMEFRAMES
 from app.db.session import session_scope
 
 log = logging.getLogger(__name__)
@@ -142,6 +144,29 @@ async def sync_quotes(*, skip_when_closed: bool = False) -> dict:
         res = ingest.store_quotes(db, quotes, datetime.now(UTC))
     status.record(provider, "quotes", "ok", records=res["stored"])
     return {"ok": True, **res}
+
+
+async def backfill_missing(pause_seconds: float = 62.0) -> dict:
+    """First-run backfill: fetch every (symbol, timeframe) with no stored candles, one at a time.
+
+    Scheduled jobs only refresh their own timeframes (H4/D1/W1 every 2 h on Twelve Data), so without this a
+    fresh install would wait up to 2 h for those series. When the local credit budget for the minute is used
+    up, it waits for the next minute instead of skipping.
+    """
+    provider = market_provider()
+    done: dict[str, str] = {}
+    for sym in market_symbols(provider):
+        for tf in TIMEFRAMES:
+            with session_scope() as db:
+                if ingest.latest_candle_ts(db, sym, tf, provider) is not None:
+                    continue
+            for attempt in range(3):
+                res = await sync_candles([tf], [sym])
+                if res.get("error") != "rate_limited" or attempt == 2:
+                    break
+                await asyncio.sleep(pause_seconds)
+            done[f"{sym}:{tf}"] = "ok" if res.get("ok") else res.get("error", "error")
+    return {"ok": all(v == "ok" for v in done.values()), "backfilled": done}
 
 
 async def sync_macro(lookback_days: int = 3650) -> dict:

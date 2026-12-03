@@ -58,7 +58,7 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
         if tf in REQUIRED_TFS:
             if fr["status"] in ("missing", "stale"):
                 quality["blocking"].append(f"candles_{tf}:{fr['status']}")
-            if val["status"] == "rejected":
+            if val["status"] == "rejected" and fr["status"] != "missing":
                 quality["blocking"].append(f"candles_{tf}:invalid")
         elif fr["status"] in ("missing", "stale"):
             quality["warnings"].append(f"candles_{tf}:{fr['status']}")

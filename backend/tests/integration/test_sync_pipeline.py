@@ -189,3 +189,52 @@ def test_beat_schedule_per_provider():
     assert set(build_schedule(False, "twelvedata")) == {
         f"heartbeat-{q}" for q in ("agents", "market", "news", "paper")
     }
+
+
+async def test_backfill_fills_only_empty_series_and_waits_out_rate_limits(env, monkeypatch):
+    def usdcad(req):  # USDCAD: not synced by default, so no real stored data can interfere
+        resp = _td_series_handler(req)
+        body = resp.json() | {"meta": {"symbol": "USD/CAD", "interval": "1h"}}
+        for v in body["values"]:
+            v.update(open="1.36", high="1.37", low="1.35", close="1.365")
+        return httpx.Response(200, json=body)
+
+    requests = _fake_twelvedata(usdcad, monkeypatch)
+    monkeypatch.setattr(sync, "market_symbols", lambda provider=None: ["USDCAD"])
+    calls: list[list[str]] = []
+    real = sync.sync_candles
+    limited = {"H4": 1}  # first H4 attempt is refused by the local budget
+
+    async def wrapped(tfs, symbols=None, **kw):
+        calls.append(tfs)
+        if limited.get(tfs[0]):
+            limited[tfs[0]] -= 1
+            return {"ok": False, "error": "rate_limited"}
+        if (
+            tfs[0] != "H1"
+        ):  # the simulated handler serves H1 only; other timeframes count as already backfilled
+            return {"ok": True, "results": {}}
+        return await real(tfs, symbols, **kw)
+
+    monkeypatch.setattr(sync, "sync_candles", wrapped)
+    res = await sync.backfill_missing(pause_seconds=0)
+    assert res["ok"], res
+    assert calls.count(["H4"]) == 2  # retried after the refusal
+    assert len(requests) == 1
+    # Second run: H1 now has data, so it is not fetched again.
+    calls.clear()
+    await sync.backfill_missing(pause_seconds=0)
+    assert ["H1"] not in calls
+
+
+def test_scheduler_start_queues_startup_sync(monkeypatch):
+    from app.workers import celery_app as mod
+
+    sent = []
+    monkeypatch.setattr(mod.celery_app, "send_task", lambda name, **kw: sent.append(name))
+    mod._startup_sync()
+    assert sent == list(mod.STARTUP_TASKS)
+    monkeypatch.setattr(get_settings(), "data_sync_enabled", False)
+    sent.clear()
+    mod._startup_sync()
+    assert sent == []

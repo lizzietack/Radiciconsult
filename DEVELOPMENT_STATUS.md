@@ -21,8 +21,8 @@ Last updated: 2026-12-03 (UTC)
 |---|---|
 | Starts through Docker Compose | Met in the sandbox (Linux). Not yet run on macOS or Windows. |
 | Connects to Ollama | Connection only, tested against the Ollama container image. No inference has run. |
-| Connects to at least one real XAUUSD provider | **Not yet met.** Twelve Data is now the default XAUUSD source (OANDA remains as an alternative). Its adapter is built, its host is reachable, and a live test confirms the real API's rejection of an invalid key is mapped correctly. No real candles have been fetched, because no key was available in this session. |
-| Retrieves verifiable financial news | **Not yet met**, for the same reason. The Finnhub adapter is built and the host is reachable. |
+| Connects to at least one real XAUUSD provider | **Working on the user's PC** (Twelve Data quotes and candles seen on the dashboard, 2026-12-03); live test suite not yet run there. Previously: **not yet met.** Twelve Data is now the default XAUUSD source (OANDA remains as an alternative). Its adapter is built, its host is reachable, and a live test confirms the real API's rejection of an invalid key is mapped correctly. No real candles have been fetched, because no key was available in this session. |
+| Retrieves verifiable financial news | **Working on the user's PC** (Finnhub news sync ok, 2026-12-03). Previously not met. The Finnhub adapter is built and the host is reachable. |
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
 | Final judgement by Claude | **Built, not yet run against the real API.** Tested with a simulated client; the real API's rejection of an invalid key is verified. A real verdict needs your `ANTHROPIC_API_KEY`. |
 | All other criteria | Phase 3 and later |
@@ -58,6 +58,14 @@ You asked for Claude to make the final judgement of market direction. It is buil
 | **Live:** the real Anthropic API rejects an invalid key, and the judge maps that to `auth_error` | **Pass** |
 | E2E: judge panel shows a real state; the browser proxy refuses POST to the judge; a stored verdict renders with confidence, invalidation, data concerns and calls used (mocked response, rendering only) | **Pass** |
 | Full suite after the change: 137 backend tests (24 live tests skipped without keys), 5 live tests run without keys, 15 E2E | **Pass** |
+
+### First real run (user's Windows PC, 2026-12-03)
+
+- **Working with real data:** Twelve Data quotes and M5–H1 candles (XAUUSD 3746.56), Finnhub news, Ollama with `mistral-nemo:latest`, all four workers. This is the first evidence of a real XAUUSD provider and real news. The live test suite has not yet been run there.
+- **The judge correctly refused to run:** the snapshot was rejected because H4/D1/W1 had no data, so NO_TRADE was recorded and no API call was made.
+- **Cause, fixed:** those timeframes sync every 2 h (credit budget), so a fresh install waited up to 2 h for them. Now, when the scheduler starts, it back-fills every empty series straight away (waiting out the per-minute credit limit if needed) and refreshes FRED, news and calendar once, so the provider panel no longer shows results left over from before the keys were added. 2 new tests.
+- A missing series is no longer reported twice ("missing" and "invalid").
+- FRED showed "not configured" on that machine: its key was not being read from `.env`.
 
 ### Limitations: please read
 
