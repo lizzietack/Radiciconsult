@@ -12,8 +12,10 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.data import queries, sync
 from app.data.providers import oanda as oanda_mod
+from app.data.providers import twelvedata as td_mod
 from app.db.session import get_engine
 
 pytestmark = pytest.mark.integration
@@ -44,7 +46,41 @@ def _fake_oanda(handler, monkeypatch):
     def factory():
         return real("simulated-token", transport=httpx.MockTransport(handler))
 
+    monkeypatch.setattr(get_settings(), "market_data_provider", "oanda")
     monkeypatch.setattr(sync, "_oanda", factory)
+
+
+def _fake_twelvedata(handler, monkeypatch):
+    real = td_mod.TwelveDataClient
+    requests = []
+
+    def wrapped(req):
+        requests.append(req)
+        return handler(req)
+
+    def factory():
+        return real("simulated-key", transport=httpx.MockTransport(wrapped))
+
+    monkeypatch.setattr(get_settings(), "market_data_provider", "twelvedata")
+    monkeypatch.setattr(sync, "_twelvedata", factory)
+    return requests
+
+
+def _td_series_handler(req: httpx.Request) -> httpx.Response:
+    end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    vals = [
+        {
+            "datetime": (end - timedelta(hours=i)).strftime("%Y-%m-%d %H:%M:%S"),
+            "open": "2650.0",
+            "high": "2652.0",
+            "low": "2649.0",
+            "close": "2651.0",
+        }
+        for i in range(24, -1, -1)
+    ]
+    return httpx.Response(
+        200, json={"meta": {"symbol": "XAU/USD", "interval": "1h"}, "values": vals, "status": "ok"}
+    )
 
 
 def _candles_handler(req: httpx.Request) -> httpx.Response:
@@ -95,3 +131,61 @@ async def test_missing_credentials_reported(env):
     res = await sync.sync_news()
     assert res["ok"] is False and res["error"] == "not_configured"
     assert recorded[-1][0][:3] == ("finnhub", "news", "not_configured")
+
+
+async def test_twelvedata_candles_and_quote_pipeline(env, monkeypatch):
+    db, recorded = env
+    _fake_twelvedata(_td_series_handler, monkeypatch)
+    res = await sync.sync_candles(["H1"], ["XAUUSD"])
+    assert res["ok"], res
+    assert res["results"]["XAUUSD:H1"]["stored"] == 25
+    served = queries.candles(db, "XAUUSD", "H1", limit=1000)
+    assert served["provider"] == "twelvedata" and served["volume_type"] == "none"
+    assert served["candles"][-1]["complete"] is False  # the bar still forming
+    assert recorded[-1][0][:3] == ("twelvedata", "candles:H1", "ok")
+
+    stamp = int(datetime.now(UTC).timestamp()) - 30
+    quote = {"symbol": "XAU/USD", "close": "2651.25", "timestamp": stamp, "is_market_open": True}
+    _fake_twelvedata(lambda r: httpx.Response(200, json=quote), monkeypatch)
+    res = await sync.sync_quotes()
+    assert res["ok"] and res["stored"] == 1, res
+    q = next(x for x in queries.latest_quotes(db) if x["instrument"] == "XAUUSD")
+    assert q["provider"] == "twelvedata" and q["spread"] is None and q["mid"] == 2651.25
+
+
+async def test_twelvedata_error_body_recorded_not_stored(env, monkeypatch):
+    db, recorded = env
+    before = len(queries.candles(db, "XAUUSD", "H1", limit=5000, provider="twelvedata")["candles"])
+    body = {"code": 401, "message": "simulated invalid key", "status": "error"}
+    _fake_twelvedata(lambda r: httpx.Response(200, json=body), monkeypatch)
+    res = await sync.sync_candles(["H1"], ["XAUUSD"])
+    assert res["ok"] is False and res["error"] == "auth_error" and res["provider"] == "twelvedata"
+    assert len(queries.candles(db, "XAUUSD", "H1", limit=5000, provider="twelvedata")["candles"]) == before
+    assert recorded[-1][0][:3] == ("twelvedata", "candles:H1", "auth_error")
+
+
+async def test_closed_market_skips_requests_once_backfilled(env, monkeypatch):
+    requests = _fake_twelvedata(_td_series_handler, monkeypatch)
+    await sync.sync_candles(["H1"], ["XAUUSD"])  # backfill always runs
+    assert len(requests) == 1
+    monkeypatch.setattr(sync, "_recently_open", lambda sym, now: False)
+    res = await sync.sync_candles(["H1"], ["XAUUSD"], skip_when_closed=True)
+    assert res["skipped"] == "market_closed" and len(requests) == 1
+    res = await sync.sync_quotes(skip_when_closed=True)
+    assert res == {"ok": True, "skipped": "market_closed"} and len(requests) == 1
+
+
+def test_beat_schedule_per_provider():
+    from celery.schedules import crontab
+
+    from app.workers.celery_app import build_schedule
+
+    td = build_schedule(True, "twelvedata")
+    assert isinstance(td["quotes"]["schedule"], crontab)
+    assert td["quotes"]["kwargs"] == {"skip_when_closed": True}
+    assert td["candles-H4-D1-W1"]["args"] == [["H4", "D1", "W1"]]
+    oa = build_schedule(True, "oanda")
+    assert oa["quotes"]["schedule"] == 15.0
+    assert set(build_schedule(False, "twelvedata")) == {
+        f"heartbeat-{q}" for q in ("agents", "market", "news", "paper")
+    }

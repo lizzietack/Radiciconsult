@@ -1,6 +1,7 @@
 export type Quote = {
   instrument: string; asset_class: string; display_name: string; bid: number; ask: number; mid: number;
-  spread: number; ts: string; provider: string; tradeable: boolean; age_seconds: number; retrieved_at: string;
+  spread: number | null; quote_type: "bid_ask" | "last"; ts: string; provider: string; tradeable: boolean;
+  age_seconds: number; retrieved_at: string;
 };
 export type CandleSeries = {
   instrument: string; timeframe: string; provider: string; volume_type: string;
@@ -22,6 +23,7 @@ export type EconEvent = {
   source_url: string | null;
 };
 export type ProviderStatus = {
-  provider: string; state: string; configured: boolean; updated_at?: string;
+  provider: string; state: string; configured: boolean; updated_at?: string; role?: string;
+  credits?: { minute_used: number; minute_limit: number; day_used: number; day_limit: number };
   jobs: Record<string, { state: string; at: string; detail: string | null; records: number | null; last_success?: string | null }>;
 };

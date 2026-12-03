@@ -5,7 +5,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.data import instruments
+from app.data.ingest import volume_type
 from app.data.macro_series import MACRO_SERIES
 from app.data.types import Candle
 from app.data.validation import freshness, validate_series
@@ -30,8 +32,13 @@ def _to_candle(r: CandleRow) -> Candle:
     )
 
 
-def candles(db: Session, symbol: str, timeframe: str, limit: int = 500, provider: str = "oanda") -> dict:
+def primary_provider() -> str:
+    return get_settings().market_data_provider
+
+
+def candles(db: Session, symbol: str, timeframe: str, limit: int = 500, provider: str | None = None) -> dict:
     instruments.get(symbol)
+    provider = provider or primary_provider()
     rows = db.scalars(
         select(CandleRow)
         .where(
@@ -50,7 +57,7 @@ def candles(db: Session, symbol: str, timeframe: str, limit: int = 500, provider
         "instrument": symbol,
         "timeframe": timeframe,
         "provider": provider,
-        "volume_type": "tick",
+        "volume_type": volume_type(provider),
         "freshness": freshness(cs, now),
         "validation": validate_series(cs, now).as_dict()
         if cs
@@ -92,7 +99,9 @@ def latest_quotes(db: Session) -> list[dict]:
                 "bid": float(r.bid),
                 "ask": float(r.ask),
                 "mid": float((r.bid + r.ask) / 2),
-                "spread": float(r.ask - r.bid),
+                # A last-price quote has no spread; None, never 0.
+                "spread": None if r.quote_type == "last" else float(r.ask - r.bid),
+                "quote_type": r.quote_type,
                 "ts": r.ts.isoformat(),
                 "provider": r.provider,
                 "tradeable": r.tradeable,
@@ -109,6 +118,7 @@ def daily_change(db: Session, symbol: str) -> dict | None:
         .where(
             CandleRow.instrument == symbol,
             CandleRow.timeframe == "D1",
+            CandleRow.provider == primary_provider(),
             CandleRow.validation_status != "rejected",
         )
         .order_by(desc(CandleRow.ts))

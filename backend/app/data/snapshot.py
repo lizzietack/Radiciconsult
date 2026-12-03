@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.data import instruments, queries
 from app.data.market_hours import is_open
 from app.data.timeframes import TIMEFRAMES
@@ -16,7 +17,15 @@ from app.data.types import ValidationStatus
 from app.models import MarketSnapshotRow
 
 REQUIRED_TFS = ("M15", "H1", "H4", "D1")
-QUOTE_MAX_AGE = timedelta(seconds=90)
+QUOTE_MAX_AGE = timedelta(seconds=90)  # OANDA, polled every 15 s
+TWELVEDATA_QUOTE_MAX_AGE = timedelta(seconds=420)  # Twelve Data, polled every 5 min (credit budget)
+
+
+def quote_max_age() -> timedelta:
+    s = get_settings()
+    if s.quote_max_age_seconds > 0:
+        return timedelta(seconds=s.quote_max_age_seconds)
+    return TWELVEDATA_QUOTE_MAX_AGE if s.market_data_provider == "twelvedata" else QUOTE_MAX_AGE
 
 
 def build(db: Session, symbol: str) -> MarketSnapshotRow:
@@ -24,7 +33,12 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
     now = datetime.now(UTC)
     market_open = is_open(inst.asset_class, now)
     quality: dict = {"market_open": market_open, "inputs": {}, "blocking": [], "warnings": []}
-    payload: dict = {"instrument": symbol, "as_of": now.isoformat(), "timeframes": {}}
+    payload: dict = {
+        "instrument": symbol,
+        "as_of": now.isoformat(),
+        "market_data_provider": queries.primary_provider(),
+        "timeframes": {},
+    }
 
     for tf in TIMEFRAMES:
         data = queries.candles(db, symbol, tf, limit=300)
@@ -53,7 +67,7 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
     payload["quote"] = quote
     if quote is None:
         quality["blocking"].append("quote:missing")
-    elif quote["age_seconds"] > QUOTE_MAX_AGE.total_seconds():
+    elif quote["age_seconds"] > quote_max_age().total_seconds():
         (quality["blocking"] if market_open else quality["warnings"]).append(
             f"quote:{'stale' if market_open else 'market_closed'}"
         )

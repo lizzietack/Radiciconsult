@@ -15,14 +15,42 @@ class Instrument:
 INSTRUMENTS: dict[str, Instrument] = {
     i.symbol: i
     for i in [
-        Instrument("XAUUSD", "metal", "Gold / US Dollar", "0.01", {"oanda": "XAU_USD"}),
-        Instrument("XAGUSD", "metal", "Silver / US Dollar", "0.001", {"oanda": "XAG_USD"}),
-        Instrument("EURUSD", "fx", "Euro / US Dollar", "0.0001", {"oanda": "EUR_USD"}),
-        Instrument("GBPUSD", "fx", "British Pound / US Dollar", "0.0001", {"oanda": "GBP_USD"}),
-        Instrument("USDJPY", "fx", "US Dollar / Japanese Yen", "0.01", {"oanda": "USD_JPY"}),
-        Instrument("AUDUSD", "fx", "Australian Dollar / US Dollar", "0.0001", {"oanda": "AUD_USD"}),
-        Instrument("USDCHF", "fx", "US Dollar / Swiss Franc", "0.0001", {"oanda": "USD_CHF"}),
-        Instrument("USDCAD", "fx", "US Dollar / Canadian Dollar", "0.0001", {"oanda": "USD_CAD"}),
+        Instrument(
+            "XAUUSD", "metal", "Gold / US Dollar", "0.01", {"oanda": "XAU_USD", "twelvedata": "XAU/USD"}
+        ),
+        Instrument(
+            "XAGUSD", "metal", "Silver / US Dollar", "0.001", {"oanda": "XAG_USD", "twelvedata": "XAG/USD"}
+        ),
+        Instrument(
+            "EURUSD", "fx", "Euro / US Dollar", "0.0001", {"oanda": "EUR_USD", "twelvedata": "EUR/USD"}
+        ),
+        Instrument(
+            "GBPUSD",
+            "fx",
+            "British Pound / US Dollar",
+            "0.0001",
+            {"oanda": "GBP_USD", "twelvedata": "GBP/USD"},
+        ),
+        Instrument(
+            "USDJPY", "fx", "US Dollar / Japanese Yen", "0.01", {"oanda": "USD_JPY", "twelvedata": "USD/JPY"}
+        ),
+        Instrument(
+            "AUDUSD",
+            "fx",
+            "Australian Dollar / US Dollar",
+            "0.0001",
+            {"oanda": "AUD_USD", "twelvedata": "AUD/USD"},
+        ),
+        Instrument(
+            "USDCHF", "fx", "US Dollar / Swiss Franc", "0.0001", {"oanda": "USD_CHF", "twelvedata": "USD/CHF"}
+        ),
+        Instrument(
+            "USDCAD",
+            "fx",
+            "US Dollar / Canadian Dollar",
+            "0.0001",
+            {"oanda": "USD_CAD", "twelvedata": "USD/CAD"},
+        ),
         # Crypto is catalogued but has no provider until the crypto adapter is added.
         Instrument("BTCUSD", "crypto", "Bitcoin / US Dollar", "0.01", {}),
     ]

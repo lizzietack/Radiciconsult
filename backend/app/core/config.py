@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     ollama_default_model: str = "llama3.1:8b"
 
     # --- Market data / news providers (Phase 2). Credentials stay server-side. ---
+    # Primary source of prices and candles. Twelve Data is the default; OANDA v20 remains supported.
+    market_data_provider: Literal["twelvedata", "oanda"] = "twelvedata"
+    twelvedata_api_key: SecretStr = Field(default=SecretStr(""))
+    # Each symbol per request costs 1 credit, so the default syncs gold only (free plan: 8/min, 800/day).
+    twelvedata_symbols: list[str] = ["XAUUSD"]
+    twelvedata_credits_per_minute: int = 8
+    twelvedata_credits_per_day: int = 800
+    # Max quote age before a snapshot treats it as stale while the market is open. 0 = provider default
+    # (90 s for OANDA's 15 s polling; 420 s for Twelve Data's 5-minute polling).
+    quote_max_age_seconds: int = 0
     # OANDA is used for READ-ONLY market data. No order/trade endpoint is ever called.
     oanda_api_token: SecretStr = Field(default=SecretStr(""))
     oanda_account_id: str = ""  # optional; discovered from /v3/accounts when empty

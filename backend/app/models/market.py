@@ -61,6 +61,7 @@ class QuoteRow(Base):
     tradeable: Mapped[bool] = mapped_column(Boolean)
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     validation_status: Mapped[str] = mapped_column(String(16))
+    quote_type: Mapped[str] = mapped_column(String(8), default="bid_ask")
 
 
 class MacroObservationRow(Base):

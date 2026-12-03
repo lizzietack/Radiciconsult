@@ -15,13 +15,24 @@ log = logging.getLogger("app")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     s = get_settings()  # raises on invalid TRADING_MODE -> process exits
-    log.info("startup", extra={"trading_mode": s.trading_mode, "env": s.app_env})
+    log.info(
+        "startup",
+        extra={
+            "trading_mode": s.trading_mode,
+            "env": s.app_env,
+            "market_data_provider": s.market_data_provider,
+        },
+    )
     if not s.api_key.get_secret_value():
         log.warning("API_KEY is not set: all /api/v1 routes will return 503 until configured")
     missing = [
         n
         for n, v in (
-            ("OANDA_API_TOKEN", s.oanda_api_token),
+            (
+                ("TWELVEDATA_API_KEY", s.twelvedata_api_key)
+                if s.market_data_provider == "twelvedata"
+                else ("OANDA_API_TOKEN", s.oanda_api_token)
+            ),
             ("FRED_API_KEY", s.fred_api_key),
             ("FINNHUB_API_KEY", s.finnhub_api_key),
         )

@@ -12,6 +12,11 @@ from app.data.validation import validate_candle, validate_news, validate_quote, 
 from app.models import CandleRow, EconomicEventRow, MacroObservationRow, NewsItemRow, QuoteRow
 
 
+def volume_type(provider: str) -> str:
+    """OANDA reports tick volume; Twelve Data has no volume for OTC forex/metals."""
+    return "tick" if provider == "oanda" else "none"
+
+
 def store_candles(db: Session, candles: list[Candle], now: datetime) -> dict:
     """Validates and upserts. Rejected bars are stored with status=rejected (auditable) but never
     served as analysis input. A stored complete bar is never overwritten; incomplete bars are updated."""
@@ -42,7 +47,7 @@ def store_candles(db: Session, candles: list[Candle], now: datetime) -> dict:
                 "low": c.low,
                 "close": c.close,
                 "volume": c.volume,
-                "volume_type": "tick",
+                "volume_type": volume_type(c.provider),
                 "bid_close": c.bid_close,
                 "ask_close": c.ask_close,
                 "complete": c.complete,
@@ -91,6 +96,7 @@ def store_quotes(db: Session, quotes: list[Quote], now: datetime) -> dict:
                 "bid": q.bid,
                 "ask": q.ask,
                 "tradeable": q.tradeable,
+                "quote_type": q.quote_type,
                 "retrieved_at": q.retrieved_at,
                 "validation_status": rep.status.value,
             }

@@ -22,15 +22,31 @@ celery_app = Celery(
 )
 
 
-def _data_schedule() -> dict:
-    from app.data.sync import CANDLE_SCHEDULE
+def _data_schedule(market_provider: str = "oanda") -> dict:
+    from celery.schedules import crontab
+
+    from app.data.sync import CANDLE_SCHEDULE, TWELVEDATA_SCHEDULE
 
     sched: dict = {
-        "quotes": {"task": "hq.market.sync_quotes", "schedule": 15.0, "options": {"expires": 14}},
         "macro": {"task": "hq.market.sync_macro", "schedule": 6 * 3600.0},
         "news": {"task": "hq.news.sync_news", "schedule": 300.0},
         "calendar": {"task": "hq.news.sync_calendar", "schedule": 3600.0},
     }
+    if market_provider == "twelvedata":
+        # Credit-metered: fixed, staggered minutes; jobs skip while the market is closed.
+        for name, tfs, cron in TWELVEDATA_SCHEDULE:
+            entry: dict = {"schedule": crontab(**cron), "options": {"expires": 240}}
+            if tfs is None:
+                entry |= {"task": "hq.market.sync_quotes", "kwargs": {"skip_when_closed": True}}
+            else:
+                entry |= {
+                    "task": "hq.market.sync_candles",
+                    "args": [list(tfs)],
+                    "kwargs": {"skip_when_closed": True},
+                }
+            sched[name] = entry
+        return sched
+    sched["quotes"] = {"task": "hq.market.sync_quotes", "schedule": 15.0, "options": {"expires": 14}}
     for tfs, every in CANDLE_SCHEDULE.items():
         sched["candles-" + "-".join(tfs)] = {
             "task": "hq.market.sync_candles",
@@ -41,10 +57,10 @@ def _data_schedule() -> dict:
     return sched
 
 
-def build_schedule(data_sync_enabled: bool) -> dict:
+def build_schedule(data_sync_enabled: bool, market_provider: str = "oanda") -> dict:
     sched = {f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0} for q in QUEUES}
     if data_sync_enabled:
-        sched |= _data_schedule()
+        sched |= _data_schedule(market_provider)
     return sched
 
 
@@ -62,5 +78,5 @@ celery_app.conf.update(
     enable_utc=True,
     result_expires=3600,
     broker_connection_retry_on_startup=True,
-    beat_schedule=build_schedule(settings.data_sync_enabled),
+    beat_schedule=build_schedule(settings.data_sync_enabled, settings.market_data_provider),
 )

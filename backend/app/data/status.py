@@ -8,7 +8,13 @@ import redis
 from app.core.config import get_settings
 
 KEY = "hq:provider:{}"
-PROVIDERS = ("oanda", "fred", "finnhub")
+PROVIDERS = ("twelvedata", "oanda", "fred", "finnhub")
+MARKET_PROVIDERS = ("twelvedata", "oanda")
+
+
+def active_providers() -> list[str]:
+    """The configured market data provider plus the macro/news providers."""
+    return [get_settings().market_data_provider, "fred", "finnhub"]
 
 
 def _r() -> redis.Redis:
@@ -38,16 +44,25 @@ def all_status() -> dict:
     r = _r()
     s = get_settings()
     configured = {
+        "twelvedata": bool(s.twelvedata_api_key.get_secret_value()),
         "oanda": bool(s.oanda_api_token.get_secret_value()),
         "fred": bool(s.fred_api_key.get_secret_value()),
         "finnhub": bool(s.finnhub_api_key.get_secret_value()),
     }
     out = {}
-    for p in PROVIDERS:
+    for p in active_providers():
         raw = r.get(KEY.format(p))
         st = json.loads(raw) if raw else {"provider": p, "state": "never_run", "jobs": {}}
         st["configured"] = configured[p]
         if not configured[p]:
             st["state"] = "not_configured"
+        if p in MARKET_PROVIDERS:
+            st["role"] = "market_data"
+        if p == "twelvedata":
+            from app.data.credits import CreditBudget
+
+            st["credits"] = CreditBudget(
+                p, s.twelvedata_credits_per_minute, s.twelvedata_credits_per_day, r
+            ).usage()
         out[p] = st
     return out

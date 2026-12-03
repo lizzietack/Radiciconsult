@@ -21,7 +21,7 @@ class Candle:
     high: Decimal
     low: Decimal
     close: Decimal
-    volume: int | None  # OANDA: tick volume, not traded volume
+    volume: int | None  # OANDA: tick volume; Twelve Data FX/metals: none (OTC, no central volume)
     complete: bool
     provider: str
     retrieved_at: datetime
@@ -38,14 +38,17 @@ class Quote:
     tradeable: bool
     provider: str
     retrieved_at: datetime
+    # "bid_ask": real two-sided price (OANDA). "last": a single last price (Twelve Data) stored as
+    # bid == ask; it has no spread, and consumers must show spread as unavailable, not zero.
+    quote_type: str = "bid_ask"
 
     @property
     def mid(self) -> Decimal:
         return (self.bid + self.ask) / 2
 
     @property
-    def spread(self) -> Decimal:
-        return self.ask - self.bid
+    def spread(self) -> Decimal | None:
+        return None if self.quote_type == "last" else self.ask - self.bid
 
 
 @dataclass(frozen=True)

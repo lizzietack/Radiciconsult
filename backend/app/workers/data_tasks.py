@@ -7,13 +7,15 @@ from app.workers.celery_app import celery_app
 
 
 @celery_app.task(name="hq.market.sync_candles", soft_time_limit=240, time_limit=300)
-def sync_candles(timeframes: list[str], symbols: list[str] | None = None) -> dict:
-    return asyncio.run(sync.sync_candles(timeframes, symbols))
+def sync_candles(
+    timeframes: list[str], symbols: list[str] | None = None, skip_when_closed: bool = False
+) -> dict:
+    return asyncio.run(sync.sync_candles(timeframes, symbols, skip_when_closed=skip_when_closed))
 
 
 @celery_app.task(name="hq.market.sync_quotes", soft_time_limit=30, time_limit=45)
-def sync_quotes() -> dict:
-    return asyncio.run(sync.sync_quotes())
+def sync_quotes(skip_when_closed: bool = False) -> dict:
+    return asyncio.run(sync.sync_quotes(skip_when_closed=skip_when_closed))
 
 
 @celery_app.task(name="hq.market.sync_macro", soft_time_limit=240, time_limit=300)

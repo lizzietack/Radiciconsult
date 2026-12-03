@@ -1,6 +1,7 @@
 "use client";
 import { Panel } from "@/components/ui";
-import type { Macro, Quote } from "@/lib/types";
+import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
+import type { Macro, ProviderStatus, Quote } from "@/lib/types";
 import { fmtClock } from "@/lib/time";
 import { useApi } from "@/lib/useApi";
 
@@ -9,11 +10,15 @@ function digits(sym: string) { return sym.includes("JPY") || sym.startsWith("XA"
 export function MarketsView() {
   const quotes = useApi<Quote[]>("market/quotes", 15_000);
   const macro = useApi<Macro[]>("market/macro", 300_000);
+  const providers = useApi<Record<string, ProviderStatus>>("providers", 60_000);
+  const src = marketProvider(providers.data);
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold">Live Markets</h1>
-        <p className="text-sm text-slate-400">Polled every 15 s from OANDA. Crypto prices need an adapter that isn't built yet.</p>
+        <p className="text-sm text-slate-400">
+          Source: {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}. Crypto prices need an adapter that isn&apos;t built yet.
+        </p>
       </div>
       <Panel title="Quotes" testId="panel-quotes">
         {quotes.data && quotes.data.length ? (
@@ -27,14 +32,14 @@ export function MarketsView() {
                   <td className="py-1 font-sans">{q.instrument} <span className="text-xs text-slate-500">{q.display_name}</span></td>
                   <td className="text-right">{q.bid.toFixed(digits(q.instrument))}</td>
                   <td className="text-right">{q.ask.toFixed(digits(q.instrument))}</td>
-                  <td className="text-right text-slate-400">{q.spread.toFixed(digits(q.instrument))}</td>
+                  <td className="text-right text-slate-400">{fmtSpread(q, digits(q.instrument))}</td>
                   <td className="text-right text-slate-400">{fmtClock(q.ts)}</td>
-                  <td className={`text-right ${q.age_seconds > 90 ? "text-gold-400" : "text-slate-400"}`}>{q.age_seconds}s</td>
+                  <td className={`text-right ${q.age_seconds > (q.provider === "twelvedata" ? 420 : 90) ? "text-gold-400" : "text-slate-400"}`}>{q.age_seconds}s</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        ) : <p className="text-slate-500">{quotes.loading ? "Loading…" : "No quotes stored. Configure OANDA_API_TOKEN in .env."}</p>}
+        ) : <p className="text-slate-500">{quotes.loading ? "Loading…" : `No quotes stored. Configure ${PROVIDER_KEY[src ?? "twelvedata"]} in .env.`}</p>}
       </Panel>
       <Panel title="Rates, inflation & dollar (FRED)" testId="panel-macro">
         {macro.data && macro.data.length ? (

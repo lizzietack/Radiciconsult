@@ -2,6 +2,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { Panel, Row, Status, Unavailable } from "@/components/ui";
 import { backendGet } from "@/lib/backend";
 import { fmtClock, fmtTime } from "@/lib/time";
+import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import { ProviderStatusList } from "@/components/ProviderStatus";
 import type { EconEvent, ProviderStatus, Quote } from "@/lib/types";
 
@@ -115,12 +116,12 @@ export default async function Overview() {
                   {gold.data.daily.change >= 0 ? "+" : ""}{gold.data.daily.change.toFixed(2)} ({gold.data.daily.change_pct.toFixed(2)}%) today
                 </div>
               )}
-              <Row k="spread" v={gold.data.quote.spread.toFixed(2)} />
+              <Row k="spread" v={fmtSpread(gold.data.quote, 2)} />
               <Row k="as of" v={fmtTime(gold.data.quote.ts)} />
-              <Row k="source" v={gold.data.quote.provider} />
+              <Row k="source" v={providerName(gold.data.quote.provider)} />
             </>
           ) : (
-            <Unavailable what="Gold pricing (configure OANDA_API_TOKEN)" />
+            <Unavailable what={`Gold pricing (configure ${PROVIDER_KEY[(providers.ok && marketProvider(providers.data)) || "twelvedata"]})`} />
           )}
         </Panel>
         <Panel title="Data providers" testId="panel-providers">

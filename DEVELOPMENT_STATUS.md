@@ -21,9 +21,9 @@ Last updated: 2026-12-03 (UTC)
 |---|---|
 | Starts through Docker Compose | Met in the sandbox (Linux). Not yet run on macOS or Windows. |
 | Connects to Ollama | Connection only, tested against the Ollama container image. No inference has run. |
-| Connects to at least one real XAUUSD provider | **Not yet met.** The OANDA adapter is built and its host is reachable, and the live tests confirm OANDA rejects an invalid token. No real candles have been fetched, because no token was available in this session. |
+| Connects to at least one real XAUUSD provider | **Not yet met.** Twelve Data is now the default XAUUSD source (OANDA remains as an alternative). Its adapter is built, its host is reachable, and a live test confirms the real API's rejection of an invalid key is mapped correctly. No real candles have been fetched, because no key was available in this session. |
 | Retrieves verifiable financial news | **Not yet met**, for the same reason. The Finnhub adapter is built and the host is reachable. |
-| No real-money execution possible | Met: no execution code exists, and a test blocks order, trade and position endpoints in the OANDA adapter. |
+| No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
 | All other criteria | Phase 3 and later |
 
 ---
@@ -89,16 +89,32 @@ Last updated: 2026-12-03 (UTC)
   - The backend Dockerfile strips CRLF from the entrypoint in case a checkout converted it anyway.
   - Documentation now covers all three operating systems, including memory and GPU sizing.
 
+### Update: Twelve Data as the default XAUUSD provider
+
+OANDA issued only an MT5 demo login, which has no v20 REST API, so Twelve Data (which you have a key for) replaced it as the default price source. OANDA still works with `MARKET_DATA_PROVIDER=oanda`.
+
+- **Adapter** (`app/data/providers/twelvedata.py`):
+  - Candles for all seven timeframes from `/time_series`, and the last price from `/quote`. GET only; the key is sent in a header, never the URL.
+  - Twelve Data reports errors either as an HTTP status or as HTTP 200 with an error body. Both are mapped to the typed errors (auth, plan, rate limit, unavailable, bad response).
+  - Symbol and interval identity are checked on every response.
+  - The forming bar is marked incomplete until its period ends. Weekly bars are relabelled to Monday 00:00 UTC.
+  - Honest labelling: no volume (`volume_type = none`), and quotes are last prices (`quote_type = last`) with the spread shown as "n/a", never 0.
+- **Credit budget** (`app/data/credits.py`): per-minute and per-day counts in Redis. A request that would exceed the plan is refused before it is sent and reported as `rate_limited`. Usage is shown in the provider panel.
+- **Schedule:** fixed, staggered minutes (quote every 5 min; M5/M15 every 10 min; M30/H1 every 30 min; H4/D1/W1 every 2 h). About 680 credits on a full trading day for XAUUSD, inside the free plan's 800. Jobs pause 30 minutes after the market closes. The first run always backfills.
+- **Snapshot:** a Twelve Data quote counts as stale after 420 s (it is polled every 5 min), versus 90 s for OANDA. Configurable with `QUOTE_MAX_AGE_SECONDS`.
+- **Migration 0003:** adds `quotes.quote_type` and the Twelve Data symbols. Tested upgrading and downgrading.
+- **Dashboard:** the source label, empty-state hints and the provider list follow the configured provider. Twelve Data's panel shows credits used.
+
 ### Tested
 
 | Test | Result |
 |---|---|
-| Unit tests: adapter parsing and error mapping, timeframe and instrument mapping, "no trading endpoints" guard, validation rules (OHLC, future and misaligned timestamps, duplicates, gaps open vs. weekend, spikes, freshness, quotes, provider discrepancy, news), market hours including the summer-time shift, news de-dupe and topics. 69 tests. | **Pass** |
-| Integration tests against the running Postgres/Timescale stack: idempotent upserts, complete bars immutable, incomplete bars updated, rejected bars flagged, syndicated news de-duped, calendar actuals updated, snapshot **rejected when no data**, **accepted with fresh data**, **rejected when data goes stale**, snapshots append-only, hypertables present, API endpoints and input validation (404/422). Each test is rolled back afterwards, so no test data is left behind. | **Pass** |
-| Pipeline wiring test (sync job → adapter → validation → database → API), using **simulated** provider responses: data stored and served; a provider outage is recorded and produces **no** data; missing keys are reported. | **Pass** (tests our plumbing only, not the providers) |
-| **Live provider tests against the real hosts** (`api-fxpractice.oanda.com`, `api.stlouisfed.org`, `finnhub.io`): connectivity, and each provider's real rejection of an invalid key mapped to the right error type. | **3 pass** |
-| Live tests that need real data (OANDA candles for all 7 timeframes + a quote, FRED 10Y yield + release calendar, Finnhub news + calendar): 11 tests | **Not run.** No keys in this session. |
-| Playwright E2E against the real stack: provider panel, 7 timeframes, honest empty states, proxy allowlist (404 for non-allowlisted paths, 405 for POST), API key absent from proxy responses; plus a chart **rendering** test with API responses mocked in the browser. 11 tests in total. | **Pass** |
+| Unit tests: adapter parsing and error mapping, timeframe and instrument mapping, "no trading endpoints" guard, validation rules (OHLC, future and misaligned timestamps, duplicates, gaps open vs. weekend, spikes, freshness, quotes, provider discrepancy, news), market hours including the summer-time shift, news de-dupe and topics. Twelve Data: parsing, error bodies sent with HTTP 200, identity checks, forming bar, weekly relabelling, batch quotes, key kept out of URLs, credit budget refusing before sending. 94 tests. | **Pass** |
+| Integration tests against the running Postgres/Timescale stack: idempotent upserts, complete bars immutable, incomplete bars updated, rejected bars flagged, syndicated news de-duped, calendar actuals updated, snapshot **rejected when no data**, **accepted with fresh data**, **rejected when data goes stale**, snapshots append-only, hypertables present, API endpoints and input validation (404/422), last-price quotes served with no spread, quote age limit per provider, beat schedule per provider. 27 tests including the pipeline tests below. Each test is rolled back afterwards, so no test data is left behind. | **Pass** |
+| Pipeline wiring test (sync job → adapter → validation → database → API), using **simulated** provider responses, for OANDA and Twelve Data: data stored and served; a provider outage or error body is recorded and produces **no** data; missing keys are reported; a closed market sends no requests once backfilled. | **Pass** (tests our plumbing only, not the providers) |
+| **Live provider tests against the real hosts** (`api.twelvedata.com`, `api-fxpractice.oanda.com`, `api.stlouisfed.org`, `finnhub.io`): connectivity, and each provider's real rejection of an invalid key mapped to the right error type. | **4 pass** |
+| Live tests that need real data (Twelve Data and OANDA candles for all 7 timeframes + a quote each, FRED 10Y yield + release calendar, Finnhub news + calendar): 19 tests | **Not run.** No keys in this session. |
+| Playwright E2E against the real stack: provider panel, 7 timeframes, honest empty states, proxy allowlist (404 for non-allowlisted paths, 405 for POST), API key absent from proxy responses; the gold page names the real price source; plus **rendering** tests with API responses mocked in the browser (chart; last-price quote shows spread "n/a"). 13 tests in total. | **Pass** |
 | PowerShell scripts run under PowerShell 7.4 (in a container, against the real stack): `check_ollama.ps1`; `backup.ps1` then `restore.ps1` with row count, migration and seed data preserved; `start.ps1` first run generates a 64-character API key and a 48-character DB password, writing `.env` with LF line endings and no BOM | **Pass** |
 | Backend image built from a checkout whose files were all converted to CRLF: builds and migrates | **Pass** |
 | `docker compose up`: all 9 services healthy; lint/format, `tsc`, `next build`; `npm audit` 0 vulnerabilities | **Pass** |
@@ -122,11 +138,14 @@ Last updated: 2026-12-03 (UTC)
   docker compose exec -e LIVE_PROVIDER_TESTS=1 backend pytest tests/live -v
   ```
   Then check the Data providers panel on the Overview. Until those tests pass on your machine, the acceptance criteria for real data remain unmet.
-- **OANDA availability of XAU_USD depends on your account's region.** If it isn't offered, the candle sync for XAUUSD reports `bad_response` and the gold pages stay empty.
+- **Twelve Data's 4-hour bar alignment is unverified.** Our validation requires H4 bars to start at 00, 04, 08 … UTC. If Twelve Data aligns them differently, those bars are rejected, the snapshot reports H4 as invalid, and the live H4 test fails. That would be visible, not hidden, and fixable, but it can only be checked with your key.
+- **Twelve Data gives no bid/ask and no volume** for gold. Spread-based features (Phase 6 paper fills) will need a configured spread assumption or a second provider.
+- **The free plan limits polling.** Quotes are up to about 5 minutes old, and only XAUUSD is synced by default.
+- **OANDA (if used) needs a v20 API token**, which MT4/MT5 demo logins don't include, and XAU_USD availability depends on the account's region.
 - **The Finnhub economic calendar may need a paid plan.** Without it, the calendar shows only FRED's US release *dates*, with no times, forecasts or other countries.
 - **FRED's dollar index is the Fed's Broad Dollar Index, not ICE DXY.** Yields are daily, not intraday.
 - **Market holidays are not modelled.** On a holiday, missing bars appear as warnings.
-- **Polling only, no streaming.** Quote latency is up to about 15 s.
+- **Polling only, no streaming.** Quote latency is up to about 5 min with Twelve Data's free plan (15 s with OANDA).
 - **Windows support was verified indirectly:** PowerShell 7 in a Linux container, and a CRLF build test. It has not been run on Windows itself, and Windows PowerShell 5.1 was not tested, although the scripts avoid 7-only syntax.
 
 ### Remaining

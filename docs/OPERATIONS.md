@@ -45,11 +45,12 @@ docker compose down -v           # DESTROYS database and redis volumes
   - `not_configured`: no key in `.env`
   - `auth_error`: wrong key
   - `access_denied`: the endpoint isn't in your plan
-  - `rate_limited`
+  - `rate_limited`: the provider refused, or the app held a request back to stay inside your Twelve Data plan (the detail says which)
   - `unavailable`: network failure or a provider 5xx error
   - `bad_response`
   - `ok`
-- To sync on demand, send `POST /api/v1/sync/{quotes|candles|macro|news|calendar}` with the `X-API-Key` header.
+- To sync on demand, send `POST /api/v1/sync/{quotes|candles|macro|news|calendar}` with the `X-API-Key` header. With Twelve Data, a manual `candles` sync costs 7 credits per symbol (one per timeframe), so on the free plan run it at most once a minute.
+- The market data provider is chosen with `MARKET_DATA_PROVIDER` (`twelvedata` by default, or `oanda`). Only the chosen one is polled and listed on the dashboard.
 - On first run the candle sync backfills 1,000 bars per timeframe and instrument, then fetches only new bars.
 - Run `DATA_SYNC_ENABLED=false` to stop scheduled syncing.
 - Validation:

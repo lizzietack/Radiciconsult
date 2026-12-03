@@ -3,11 +3,20 @@ import { expect, test } from "@playwright/test";
 const KEY = process.env.E2E_FORBIDDEN_SECRET;
 
 test.describe("against the real stack", () => {
-  test("overview lists all three data providers with a real status", async ({ page }) => {
+  test("overview lists the configured providers with a real status", async ({ page }) => {
     await page.goto("/");
-    for (const p of ["oanda", "fred", "finnhub"]) {
+    // Twelve Data is the default market data provider; OANDA is only listed when selected.
+    for (const p of ["twelvedata", "fred", "finnhub"]) {
       await expect(page.getByTestId(`provider-${p}`)).toBeVisible();
     }
+    await expect(page.getByTestId("provider-oanda")).toHaveCount(0);
+    await expect(page.getByTestId("credits-twelvedata")).toContainText("/800");
+  });
+
+  test("gold page names the real price source", async ({ page }) => {
+    await page.goto("/gold");
+    await expect(page.getByTestId("price-source")).toContainText("Twelve Data");
+    await expect(page.locator("main")).not.toContainText("OANDA");
   });
 
   test("gold page offers all seven timeframes", async ({ page }) => {
@@ -55,5 +64,19 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await page.goto("/gold");
     await expect(page.getByTestId("candle-chart").locator("canvas").first()).toBeVisible();
     await expect(page.getByTestId("freshness")).toHaveText("fresh");
+  });
+
+  test("a last-price quote shows spread as n/a, never 0", async ({ page }) => {
+    const ts = new Date().toISOString();
+    await page.route("**/api/hq/market/summary/XAUUSD", (r) => r.fulfill({ json: {
+      quote: { instrument: "XAUUSD", asset_class: "metal", display_name: "Gold", bid: 2655.12, ask: 2655.12, mid: 2655.12,
+        spread: null, quote_type: "last", ts, provider: "twelvedata", tradeable: true, age_seconds: 30, retrieved_at: ts },
+      daily: null,
+    } }));
+    await page.goto("/gold");
+    const header = page.getByTestId("price-header");
+    await expect(header).toContainText("2655.12");
+    await expect(header).toContainText("spread n/a");
+    await expect(header).not.toContainText("bid");
   });
 });

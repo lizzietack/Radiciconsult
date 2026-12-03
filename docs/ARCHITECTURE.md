@@ -136,7 +136,7 @@ required. **No provider is assumed to offer licensed real-time spot XAUUSD.**
 
 | Need | Candidate providers (adapters planned) | Notes |
 |---|---|---|
-| XAUUSD spot/intraday OHLC | OANDA v20 (practice account, free), Twelve Data, Polygon.io (currencies), broker MT5 bridge (later) | OANDA practice data is indicative, not exchange-licensed. Check each provider's redistribution terms. |
+| XAUUSD spot/intraday OHLC | **Twelve Data (default, free plan works)**, OANDA v20 (needs a v20 API token, not an MT4/MT5 login), Polygon.io (currencies), broker MT5 bridge (later) | OANDA practice data is indicative, not exchange-licensed. Check each provider's redistribution terms. |
 | DXY / yields / real yields | FRED (free key: DGS10, DFII10, T10YIE), Twelve Data/Polygon for intraday DXY | FRED is daily; intraday DXY requires a paid feed. |
 | Crypto | Exchange public REST/WS (e.g. Binance, Coinbase) | Public market data, check ToS per region. |
 | Economic calendar | Trading Economics (paid), Finnhub (free tier), FRED release calendar | Calendar must carry actual/forecast/previous with timestamps. |

@@ -12,12 +12,20 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.data import ingest, snapshot
+from app.core.config import get_settings
+from app.data import ingest, queries, snapshot
 from app.data.types import Candle, EconomicEventRecord, NewsRecord, Quote
 from app.db.session import get_engine
 from app.models import CandleRow, EconomicEventRow, NewsItemRow
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def oanda_primary(monkeypatch):
+    """These scenarios seed bars labelled provider="oanda", so pin it as the primary provider."""
+    monkeypatch.setattr(get_settings(), "market_data_provider", "oanda")
+    monkeypatch.setattr(get_settings(), "quote_max_age_seconds", 0)
 
 
 @pytest.fixture
@@ -176,3 +184,33 @@ def test_candles_is_hypertable():
             c.execute(text("select hypertable_name from timescaledb_information.hypertables")).scalars().all()
         )
     assert {"candles", "quotes"} <= set(names)
+
+
+def test_last_price_quote_served_without_spread(db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "market_data_provider", "twelvedata")
+    t = now()
+    q = Quote("BTCUSD", t, D("100.5"), D("100.5"), True, "twelvedata", now(), quote_type="last")
+    ingest.store_quotes(db, [q], now())
+    served = next(x for x in queries.latest_quotes(db) if x["instrument"] == "BTCUSD")
+    assert served["quote_type"] == "last" and served["spread"] is None and served["mid"] == 100.5
+
+
+def test_twelvedata_candles_served_with_no_volume_type(db, monkeypatch):
+    monkeypatch.setattr(get_settings(), "market_data_provider", "twelvedata")
+    t0 = _floor(now(), 3600)
+    ingest.store_candles(
+        db, [bar("BTCUSD", "H1", t0 - timedelta(hours=i), provider="twelvedata") for i in range(5)], now()
+    )
+    served = queries.candles(db, "BTCUSD", "H1")
+    assert served["provider"] == "twelvedata" and served["volume_type"] == "none"
+    assert len(served["candles"]) == 5
+    assert queries.candles(db, "BTCUSD", "H1", provider="oanda")["candles"] == []
+
+
+def test_quote_max_age_follows_provider(monkeypatch):
+    monkeypatch.setattr(get_settings(), "market_data_provider", "twelvedata")
+    assert snapshot.quote_max_age() == timedelta(seconds=420)
+    monkeypatch.setattr(get_settings(), "market_data_provider", "oanda")
+    assert snapshot.quote_max_age() == timedelta(seconds=90)
+    monkeypatch.setattr(get_settings(), "quote_max_age_seconds", 600)
+    assert snapshot.quote_max_age() == timedelta(seconds=600)

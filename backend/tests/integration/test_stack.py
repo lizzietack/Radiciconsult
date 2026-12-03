@@ -22,7 +22,7 @@ def test_ready_reports_db_and_redis():
     assert r.status_code == 200, r.text
     checks = r.json()["checks"]
     assert checks["database"]["ok"] and checks["redis"]["ok"]
-    assert checks["database"]["migration"] == "0002"
+    assert checks["database"]["migration"] == "0003"
 
 
 def test_timescaledb_enabled():
@@ -80,7 +80,9 @@ def test_market_api_endpoints_respond():
 
 def test_providers_report_not_configured_without_keys():
     r = httpx.get(f"{BASE}/api/v1/providers", headers={"X-API-Key": KEY}, timeout=10).json()
-    assert set(r) == {"oanda", "fred", "finnhub"}
+    # The configured market data provider (Twelve Data by default) plus FRED and Finnhub.
+    assert set(r) == {"twelvedata", "fred", "finnhub"}
+    assert "credits" in r["twelvedata"] and r["twelvedata"]["role"] == "market_data"
     for p in r.values():
         if not p["configured"]:
             assert p["state"] == "not_configured"

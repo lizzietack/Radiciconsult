@@ -4,7 +4,39 @@
 
 **Do not assume a provider offers licensed real-time spot XAUUSD.** Plans, coverage and terms change, so check them yourself when you sign up.
 
-### OANDA v20 REST: XAUUSD and FX prices
+### Twelve Data (default): XAUUSD prices and candles
+
+- **Key:** sign up at twelvedata.com, then copy the key from *Account → API Keys*. Set `TWELVEDATA_API_KEY`. `MARKET_DATA_PROVIDER=twelvedata` is the default.
+- **What we use** (GET only):
+  - `/time_series` for M5, M15, M30, H1, H4, D1 and W1 candles, requested in UTC.
+  - `/quote` for the latest price.
+  - The key is sent in the `Authorization` header, so it never appears in URLs or logs.
+- **What the data is, and isn't:**
+  - Aggregated OTC prices, not an exchange feed.
+  - **No volume** for forex/metals. Candles are stored with `volume_type = none`.
+  - **No bid/ask.** Quotes are a single last price, stored as `quote_type = last`. The spread is shown as "n/a", never as 0.
+  - The newest bar may still be forming. It is marked incomplete until its period ends, then overwritten with the final values.
+  - Weekly bars are relabelled to open Monday 00:00 UTC, our convention for every provider.
+- **Credits:** every symbol in every request costs 1 credit. The free plan allows **8 per minute and 800 per day**.
+  - The app keeps its own count in Redis and **refuses to send a request that would exceed your plan**. A refusal shows as `rate_limited` with the reason. The provider panel shows credits used today and this minute.
+  - If you upgrade, set `TWELVEDATA_CREDITS_PER_MINUTE` and `TWELVEDATA_CREDITS_PER_DAY` to your plan's limits.
+- **Polling** (per symbol, on fixed, staggered minutes so no minute uses more than 3 credits):
+
+  | Job | Schedule |
+  |---|---|
+  | Quote | every 5 min |
+  | M5 and M15 candles | every 10 min |
+  | M30 and H1 candles | every 30 min |
+  | H4, D1 and W1 candles | every 2 h |
+
+  That is about 680 credits on a full trading day. Jobs pause 30 minutes after the market closes (weekends, and gold's daily break), so nothing is spent while nothing can change. The first run always backfills, even when the market is closed.
+- **Consequence:** a quote can be up to about 5 minutes old. Snapshots treat a Twelve Data quote as stale after **420 s** (90 s for OANDA). Override this with `QUOTE_MAX_AGE_SECONDS`.
+- **More symbols:** `TWELVEDATA_SYMBOLS` (a JSON list, default `["XAUUSD"]`). Each extra symbol adds about 680 credits/day, which exceeds the free plan.
+- **Verified:** the real API's rejection of an invalid key (HTTP 401 with an error body) is mapped to `auth_error`. Real data still has to be verified with your key: see the live tests in the README.
+
+### OANDA v20 REST (alternative): XAUUSD and FX prices
+
+Used only when `MARKET_DATA_PROVIDER=oanda`. It needs a **v20 REST API token**. An OANDA MT4/MT5 demo login does **not** include one, and in some regions OANDA only offers MT4/MT5 accounts.
 
 - **Account:** create a free **practice** (demo) account at oanda.com. In the account portal, open *Manage API Access* and generate a token.
 - **Settings:**
@@ -59,8 +91,8 @@
 
 | Need | Options for later |
 |---|---|
-| Intraday DXY, real-time yields | Twelve Data, Polygon/Massive (paid) |
-| Second gold price source, to check providers against each other | Twelve Data (XAU/USD). The comparison check is built (`compare_providers`) but needs a second feed. |
+| Intraday DXY, real-time yields | Twelve Data (higher plans), Polygon/Massive (paid) |
+| Second gold price source, to check providers against each other | FMP or OANDA. The comparison check is built (`compare_providers`) but needs a second feed. |
 | Crypto | Exchange public APIs (Coinbase, Kraken, Binance), subject to regional terms |
 | Positioning / sentiment | CFTC Commitments of Traders (free, weekly) |
 | Cloud LLM (optional) | Any OpenAI-compatible endpoint. Off by default, and each provider must be explicitly approved. |

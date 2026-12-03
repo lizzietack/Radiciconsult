@@ -4,20 +4,27 @@ Each job is safe to run repeatedly. Provider failures are recorded, never conver
 """
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
+
+import redis
 
 from app.core.config import get_settings
 from app.data import ingest, status
+from app.data.credits import CreditBudget
 from app.data.instruments import INSTRUMENTS
 from app.data.macro_series import MACRO_SERIES
+from app.data.market_hours import is_open
 from app.data.providers.base import ProviderError, ProviderNotConfigured
 from app.data.providers.finnhub import FinnhubClient
 from app.data.providers.fred import FredClient
 from app.data.providers.oanda import OandaClient
+from app.data.providers.twelvedata import TwelveDataClient
 from app.db.session import session_scope
 
 log = logging.getLogger(__name__)
 BACKFILL_BARS = 1000
+# After the market closes, keep polling this long so the final bars are captured, then pause.
+CLOSED_GRACE = timedelta(minutes=30)
 
 
 def _oanda() -> OandaClient:
@@ -30,6 +37,27 @@ def _oanda() -> OandaClient:
     )
 
 
+def _twelvedata() -> TwelveDataClient:
+    s = get_settings()
+    budget = CreditBudget(
+        "twelvedata",
+        s.twelvedata_credits_per_minute,
+        s.twelvedata_credits_per_day,
+        redis.Redis.from_url(s.redis_url, socket_timeout=3),
+    )
+    return TwelveDataClient(
+        s.twelvedata_api_key.get_secret_value(), s.provider_timeout_seconds, spend=budget.spend
+    )
+
+
+def market_provider() -> str:
+    return get_settings().market_data_provider
+
+
+def _market_client():
+    return _twelvedata() if market_provider() == "twelvedata" else _oanda()
+
+
 def _fail(provider: str, job: str, e: ProviderError) -> dict:
     status.record(provider, job, e.kind, e.message)
     # A missing key is a steady state shown on the dashboard; don't spam logs on every poll.
@@ -40,55 +68,79 @@ def _fail(provider: str, job: str, e: ProviderError) -> dict:
     return {"ok": False, "provider": provider, "job": job, "error": e.kind, "detail": e.message}
 
 
-def _oanda_symbols() -> list[str]:
-    return [s for s in get_settings().market_instruments if "oanda" in INSTRUMENTS[s].provider_symbols]
+def market_symbols(provider: str | None = None) -> list[str]:
+    s = get_settings()
+    provider = provider or market_provider()
+    wanted = s.twelvedata_symbols if provider == "twelvedata" else s.market_instruments
+    return [sym for sym in wanted if provider in INSTRUMENTS[sym].provider_symbols]
 
 
-async def sync_candles(timeframes: list[str], symbols: list[str] | None = None) -> dict:
+def _recently_open(symbol: str, now: datetime) -> bool:
+    ac = INSTRUMENTS[symbol].asset_class
+    return is_open(ac, now) or is_open(ac, now - CLOSED_GRACE)
+
+
+async def sync_candles(
+    timeframes: list[str], symbols: list[str] | None = None, *, skip_when_closed: bool = False
+) -> dict:
+    provider = market_provider()
     job = "candles:" + ",".join(timeframes)
     try:
-        client = _oanda()
+        client = _market_client()
     except ProviderError as e:
-        return _fail("oanda", job, e)
+        return _fail(provider, job, e)
     results = {}
+    now = datetime.now(UTC)
     try:
-        for sym in symbols or _oanda_symbols():
+        for sym in symbols or market_symbols(provider):
             for tf in timeframes:
                 with session_scope() as db:
-                    last = ingest.latest_candle_ts(db, sym, tf, "oanda")
+                    last = ingest.latest_candle_ts(db, sym, tf, provider)
                 if last is None:
                     candles = await client.candles(sym, tf, count=BACKFILL_BARS)
+                elif skip_when_closed and not _recently_open(sym, now):
+                    # Saves API credits: nothing new can arrive while the market is closed.
+                    results[f"{sym}:{tf}"] = {"skipped": "market_closed"}
+                    continue
                 else:
                     # Re-fetch from the last complete bar so its successor's completion is captured.
                     candles = await client.candles(sym, tf, start=last, count=BACKFILL_BARS)
-                now = datetime.now(UTC)
                 with session_scope() as db:
-                    res = ingest.store_candles(db, candles, now) if candles else {"stored": 0}
+                    res = ingest.store_candles(db, candles, datetime.now(UTC)) if candles else {"stored": 0}
                 results[f"{sym}:{tf}"] = {k: v for k, v in res.items() if k != "series"} | {
                     "series_status": res.get("series", {}).get("status")
                 }
     except ProviderError as e:
-        return _fail("oanda", job, e)
+        return _fail(provider, job, e)
     finally:
         await client.aclose()
-    status.record("oanda", job, "ok", records=sum(r.get("stored", 0) for r in results.values()))
+    if results and all("skipped" in r for r in results.values()):
+        return {"ok": True, "skipped": "market_closed", "results": results}
+    status.record(provider, job, "ok", records=sum(r.get("stored", 0) for r in results.values()))
     return {"ok": True, "results": results}
 
 
-async def sync_quotes() -> dict:
+async def sync_quotes(*, skip_when_closed: bool = False) -> dict:
+    provider = market_provider()
+    now = datetime.now(UTC)
+    symbols = market_symbols(provider)
+    if skip_when_closed:
+        symbols = [s for s in symbols if _recently_open(s, now)]
+        if not symbols:
+            return {"ok": True, "skipped": "market_closed"}
     try:
-        client = _oanda()
+        client = _market_client()
     except ProviderError as e:
-        return _fail("oanda", "quotes", e)
+        return _fail(provider, "quotes", e)
     try:
-        quotes = await client.quotes(_oanda_symbols())
+        quotes = await client.quotes(symbols)
     except ProviderError as e:
-        return _fail("oanda", "quotes", e)
+        return _fail(provider, "quotes", e)
     finally:
         await client.aclose()
     with session_scope() as db:
         res = ingest.store_quotes(db, quotes, datetime.now(UTC))
-    status.record("oanda", "quotes", "ok", records=res["stored"])
+    status.record(provider, "quotes", "ok", records=res["stored"])
     return {"ok": True, **res}
 
 
@@ -98,7 +150,7 @@ async def sync_macro(lookback_days: int = 3650) -> dict:
         client = FredClient(s.fred_api_key.get_secret_value(), s.provider_timeout_seconds)
     except ProviderError as e:
         return _fail("fred", "macro", e)
-    start = date.today() - timedelta(days=lookback_days)
+    start = datetime.now(UTC).date() - timedelta(days=lookback_days)
     total = 0
     try:
         for sid in MACRO_SERIES:
@@ -116,7 +168,7 @@ async def sync_macro(lookback_days: int = 3650) -> dict:
 async def sync_calendar(days_ahead: int = 21) -> dict:
     """Finnhub calendar (with times, forecasts) when the plan allows it; FRED release dates always."""
     s = get_settings()
-    today = date.today()
+    today = datetime.now(UTC).date()
     out: dict = {"ok": True}
     try:
         fh = FinnhubClient(s.finnhub_api_key.get_secret_value(), s.provider_timeout_seconds)
@@ -166,9 +218,19 @@ async def sync_news(categories: tuple[str, ...] = ("general", "forex")) -> dict:
     return {"ok": True, **totals}
 
 
-# Poll cadence per timeframe group (seconds). OANDA's REST limits are far above this load.
+# OANDA poll cadence per timeframe group (seconds). OANDA's REST limits are far above this load.
 CANDLE_SCHEDULE: dict[tuple[str, ...], float] = {
     ("M5", "M15"): 60.0,
     ("M30", "H1"): 300.0,
     ("H4", "D1", "W1"): 900.0,
 }
+
+# Twelve Data: crontab minutes, staggered so no minute spends more than 3 credits per symbol.
+# Per symbol, with the market open ~23 h/day: quotes 276 + M5/M15 276 + M30/H1 92 + H4/D1/W1 36
+# = ~680 credits/day, inside the free plan's 800. Jobs pause while the market is closed.
+TWELVEDATA_SCHEDULE: list[tuple[str, tuple[str, ...] | None, dict]] = [
+    ("quotes", None, {"minute": "*/5"}),
+    ("candles-M5-M15", ("M5", "M15"), {"minute": "1,11,21,31,41,51"}),
+    ("candles-M30-H1", ("M30", "H1"), {"minute": "3,33"}),
+    ("candles-H4-D1-W1", ("H4", "D1", "W1"), {"minute": "7", "hour": "*/2"}),
+]

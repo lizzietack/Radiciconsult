@@ -2,7 +2,7 @@
 
 A locally deployed, multi-agent research and **paper-trading** command centre. It analyses XAUUSD (gold) first and will expand to forex and crypto later.
 
-> **Operating mode: RESEARCH + PAPER TRADING ONLY.** The backend refuses to start with any other `TRADING_MODE`. There is no broker execution code. OANDA is used only to read market data.
+> **Operating mode: RESEARCH + PAPER TRADING ONLY.** The backend refuses to start with any other `TRADING_MODE`. There is no broker execution code. Market data providers are only ever read from.
 
 Runs on **macOS, Windows and Linux** with Docker. Current status is in [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md): Phase 1 (foundation) and Phase 2 (market intelligence) are built. The AI analysts, debate, consensus and paper trading are designed in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) but **not implemented yet**.
 
@@ -21,7 +21,7 @@ Runs on **macOS, Windows and Linux** with Docker. Current status is in [`DEVELOP
    ollama pull llama3.1:8b
    ```
 2. Get the data provider keys (all have free options). See [`docs/API_SUBSCRIPTIONS.md`](docs/API_SUBSCRIPTIONS.md):
-   - **OANDA** practice account API token (gold and FX prices)
+   - **Twelve Data** API key (gold prices and candles; the free plan works). OANDA's v20 API is supported as an alternative.
    - **FRED** API key (yields, real yields, inflation, dollar index proxy)
    - **Finnhub** API key (news; the economic calendar if your plan includes it)
 3. Start the stack. On first run this creates `.env` with a generated API key and database password.
@@ -34,7 +34,7 @@ Runs on **macOS, Windows and Linux** with Docker. Current status is in [`DEVELOP
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\start.ps1
    ```
-4. Put your provider keys into `.env` (`OANDA_API_TOKEN`, `FRED_API_KEY`, `FINNHUB_API_KEY`), then apply them:
+4. Put your provider keys into `.env` (`TWELVEDATA_API_KEY`, `FRED_API_KEY`, `FINNHUB_API_KEY`), then apply them:
    ```bash
    docker compose up -d
    ```
@@ -55,7 +55,7 @@ Data starts syncing automatically. To trigger a sync immediately, call `POST /ap
 | `frontend` | Next.js dashboard. The API key stays on its server side, behind a read-only proxy. |
 | `backend` | FastAPI. Runs migrations on start. |
 | `agent-orchestrator` | Celery worker, `agents` queue, concurrency 1 (one local LLM job at a time) |
-| `market-data-worker` | OANDA candles (M5–W1) and quotes; FRED macro series |
+| `market-data-worker` | Twelve Data (or OANDA) candles (M5–W1) and quotes; FRED macro series |
 | `news-worker` | Finnhub news; economic calendar (Finnhub and FRED release dates) |
 | `paper-trading-worker` | `paper` queue (Phase 6) |
 | `scheduler` | Celery beat (sync schedules) |

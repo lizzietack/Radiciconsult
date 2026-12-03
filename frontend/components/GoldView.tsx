@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { CandleChart } from "@/components/CandleChart";
 import { Panel, Row, Status } from "@/components/ui";
-import type { CandleSeries, EconEvent, Macro, Quote } from "@/lib/types";
+import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
+import type { CandleSeries, EconEvent, Macro, ProviderStatus, Quote } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
 import { useApi } from "@/lib/useApi";
 
@@ -17,7 +18,9 @@ export function GoldView() {
   const summary = useApi<Summary>("market/summary/XAUUSD", 15_000);
   const macro = useApi<Macro[]>("market/macro", 300_000);
   const events = useApi<EconEvent[]>("calendar?days_back=0&days_ahead=7&min_importance=high", 300_000);
+  const providers = useApi<Record<string, ProviderStatus>>("providers", 60_000);
   const q = summary.data?.quote;
+  const src = candles.data?.provider ?? q?.provider ?? marketProvider(providers.data);
   const d = summary.data?.daily;
 
   return (
@@ -25,18 +28,22 @@ export function GoldView() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Gold Intelligence · XAUUSD</h1>
-          <p className="text-sm text-slate-400">Source: OANDA (indicative OTC prices, tick volume). Times in UTC = Africa/Accra.</p>
+          <p data-testid="price-source" className="text-sm text-slate-400">
+            Source: {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}. Times in UTC = Africa/Accra.
+          </p>
         </div>
         <div data-testid="price-header" className="text-right font-mono">
           {q ? (
             <>
               <div className="text-2xl text-white">{q.mid.toFixed(2)}</div>
-              <div className="text-xs text-slate-400">bid {q.bid.toFixed(2)} · ask {q.ask.toFixed(2)} · spread {q.spread.toFixed(2)}</div>
+              <div className="text-xs text-slate-400">
+                {q.quote_type === "last" ? <>last price · spread {fmtSpread(q, 2)}</> : <>bid {q.bid.toFixed(2)} · ask {q.ask.toFixed(2)} · spread {fmtSpread(q, 2)}</>}
+              </div>
               {d && <div className={`text-xs ${d.change >= 0 ? "text-bull" : "text-bear"}`}>{d.change >= 0 ? "+" : ""}{d.change.toFixed(2)} ({d.change_pct.toFixed(2)}%) today</div>}
               <div className="text-xs text-slate-500">as of {fmtTime(q.ts)}</div>
             </>
           ) : (
-            <span className="text-sm text-slate-500">{summary.loading ? "loading…" : "No price yet: configure OANDA_API_TOKEN"}</span>
+            <span className="text-sm text-slate-500">{summary.loading ? "loading…" : `No price yet: configure ${PROVIDER_KEY[src ?? "twelvedata"] ?? "the market data key"} in .env`}</span>
           )}
         </div>
       </div>
