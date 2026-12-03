@@ -1,0 +1,325 @@
+# AI Trading Intelligence HQ — System Architecture
+
+Status: design baseline for all phases. Phase 1 implements only the foundation
+(see `DEVELOPMENT_STATUS.md`). Everything below Phase 1 is a *design*, not a
+claim of working functionality.
+
+Operating mode for the initial release: **RESEARCH + PAPER TRADING ONLY.**
+There is no broker execution code in this repository, and the backend refuses
+to start with any other mode.
+
+---
+
+## 1. Environment inspection
+
+| Item | Target (user) | Build/test sandbox (this repo's CI/dev container) |
+|---|---|---|
+| OS | macOS, 24 GB unified memory | Linux x86_64, 4 vCPU, 15 GB RAM |
+| Containers | Docker Desktop + Compose | Docker Engine 29 + Compose v5 |
+| Local LLM | Ollama native on macOS, `host.docker.internal:11434` | Native Ollama download is blocked by the sandbox network; the `ollama/ollama` image is used as a stand-in exposed on the host port. Model weights (registry.ollama.ai) are not reachable, so no inference test is possible here. |
+| Python | 3.12 in containers | 3.13 host, 3.12 in containers |
+| Node | 22 in containers | 22 |
+
+Consequence: connectivity, health and fallback paths can be tested here; real
+model inference and real market data must be verified on the user's Mac with
+real credentials.
+
+---
+
+## 2. System architecture
+
+```
+                        ┌─────────────────────────── macOS host ───────────────────────────┐
+                        │  Ollama (native, Metal)  :11434                                   │
+                        └──────────────▲────────────────────────────────────────────────────┘
+                                       │ host.docker.internal:11434
+┌──────────── Docker Compose network ──┼──────────────────────────────────────────────────────┐
+│                                      │                                                      │
+│  frontend (Next.js) ──HTTP/WS──► backend (FastAPI) ──► postgres (Timescale)                 │
+│   server-side proxy holds API key      │   │                  ▲                             │
+│                                        │   └──► redis ◄───────┼───────────┐                 │
+│                                        │   (broker, cache, pub/sub)       │                 │
+│                                        ▼                      │           │                 │
+│   scheduler (celery beat) ──► queues: agents | market | news | paper                         │
+│                                        │                                                     │
+│   agent-orchestrator  (Celery, queue=agents, concurrency=1, LangGraph, model router)        │
+│   market-data-worker  (Celery, queue=market, provider adapters, validation)                 │
+│   news-worker         (Celery, queue=news, feeds, calendar, dedupe)                         │
+│   paper-trading-worker(Celery, queue=paper, fill simulator, P&L marking)                    │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+        external: market data APIs, news APIs, optional cloud LLM APIs (all via adapters)
+```
+
+Principles
+
+* **One backend codebase, several process roles.** `backend/` is a single Python
+  package; each Compose service runs it with a different entrypoint/queue. This
+  keeps schemas and adapters shared while preserving service boundaries
+  (communication only via HTTP API, Redis queues/pub-sub and the database).
+* **API is the only write path from the UI.** Frontend never talks to Postgres,
+  Redis, Ollama or cloud LLMs directly, and never holds provider keys.
+* **Untrusted input isolation.** News/market text is passed to agents only as
+  quoted data inside a fixed envelope; agent policy, routing and configuration
+  are never read from model output or external content.
+* **Append-only audit.** Analyses, reports and votes are insert-only; revisions
+  are new rows linked to the original.
+* **UTC storage**, Africa/Accra rendering in the dashboard.
+
+---
+
+## 3. Repository structure
+
+```
+.
+├── docker-compose.yml          # all services
+├── .env.example                # every configurable value, no secrets
+├── DEVELOPMENT_STATUS.md       # phase-by-phase truthful status
+├── docs/
+│   ├── ARCHITECTURE.md         # this file
+│   ├── API_SUBSCRIPTIONS.md    # providers, what each offers, costs/licensing notes
+│   └── OPERATIONS.md           # startup, backup/restore, troubleshooting
+├── scripts/                    # start.sh, backup.sh, restore.sh, check_ollama.sh
+├── backend/
+│   ├── Dockerfile
+│   ├── pyproject.toml
+│   ├── alembic.ini
+│   ├── alembic/versions/       # migrations
+│   ├── app/
+│   │   ├── main.py             # FastAPI app factory
+│   │   ├── core/               # config, logging, security, safety mode
+│   │   ├── db/                 # engine/session, declarative base
+│   │   ├── models/             # SQLAlchemy ORM
+│   │   ├── schemas/            # Pydantic API + agent I/O schemas
+│   │   ├── api/routes/         # HTTP + WebSocket routes
+│   │   ├── llm/                # model registry, provider adapters, router   (P1 Ollama client; P3 router)
+│   │   ├── data/               # market/news provider adapters + validation  (P2)
+│   │   ├── agents/             # nine roles, prompts, LangGraph graph        (P3–P4)
+│   │   ├── consensus/          # voting maths, risk veto                     (P4)
+│   │   ├── paper/              # execution simulator, accounting             (P6)
+│   │   ├── alerts/             # alert rules + channel adapters              (P5+)
+│   │   └── workers/            # Celery app, task modules per queue
+│   └── tests/
+└── frontend/
+    ├── Dockerfile
+    ├── package.json
+    ├── app/                    # Next.js App Router pages (12 nav sections)
+    ├── components/
+    ├── lib/                    # server-side backend client, time formatting
+    └── e2e/                    # Playwright tests
+```
+
+---
+
+## 4. External dependencies
+
+Runtime (backend): FastAPI, Uvicorn, Pydantic v2 + pydantic-settings,
+SQLAlchemy 2, Alembic, psycopg 3, Celery 5, redis-py, httpx. From Phase 3:
+LangGraph, langchain-core (message types only). From Phase 2: pandas/numpy for
+indicators (no TA-Lib binary dependency).
+
+Runtime (frontend): Next.js 15, React 19, TypeScript, Tailwind CSS,
+`lightweight-charts` (Phase 5).
+
+Infrastructure: `timescale/timescaledb:2.17.2-pg16`, `redis:7.4-alpine`,
+`python:3.12-slim`, `node:22-alpine`.
+
+Dev/test: pytest, pytest-asyncio, ruff, pip-audit; Playwright for E2E;
+`npm audit` for frontend dependencies.
+
+---
+
+## 5. Required API subscriptions (summary — detail in `docs/API_SUBSCRIPTIONS.md`)
+
+None is required for Phase 1. From Phase 2 at least one XAUUSD source is
+required. **No provider is assumed to offer licensed real-time spot XAUUSD.**
+
+| Need | Candidate providers (adapters planned) | Notes |
+|---|---|---|
+| XAUUSD spot/intraday OHLC | OANDA v20 (practice account, free), Twelve Data, Polygon.io (currencies), broker MT5 bridge (later) | OANDA practice data is indicative, not exchange-licensed. Check each provider's redistribution terms. |
+| DXY / yields / real yields | FRED (free key: DGS10, DFII10, T10YIE), Twelve Data/Polygon for intraday DXY | FRED is daily; intraday DXY requires a paid feed. |
+| Crypto | Exchange public REST/WS (e.g. Binance, Coinbase) | Public market data, check ToS per region. |
+| Economic calendar | Trading Economics (paid), Finnhub (free tier), FRED release calendar | Calendar must carry actual/forecast/previous with timestamps. |
+| News | Finnhub, Marketaux, NewsAPI, official RSS (Fed, ECB, BLS, BEA) | Every item stores URL + publication time; no scraping beyond provider ToS. |
+| Cloud LLM (optional) | Any OpenAI-compatible endpoint; additional adapters as needed | Off by default; provider must be explicitly approved in config. |
+
+---
+
+## 6. Database schema (PostgreSQL + TimescaleDB)
+
+All timestamps are `timestamptz` in UTC. `id` columns are UUID unless noted.
+Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
+`UPDATE`/`DELETE` (added with the table's migration).
+
+**Phase 1 (implemented)**
+* `system_events` — id, occurred_at, level, source, event_type, message, payload jsonb.
+* `app_settings` — key (pk), value jsonb, updated_at. Non-secret runtime settings.
+
+**Phase 2 — market intelligence**
+* `instruments` — symbol pk (`XAUUSD`, `EURUSD`, `BTCUSD`, `DXY`, `US10Y`…), asset_class, display_name, pip_size, contract_size, quote_ccy.
+* `candles` *(hypertable on ts)* — instrument, timeframe (`M5…W1`), ts, open, high, low, close, volume nullable, provider, retrieved_at, validation_status; unique (instrument, timeframe, ts, provider).
+* `quotes` *(hypertable)* — instrument, ts, bid, ask, mid, provider, retrieved_at.
+* `market_snapshots` *(immutable)* — id, instrument, created_at, payload jsonb (candles refs, indicators, intermarket values), data_quality jsonb (freshness per input, gaps, discrepancies), validation_status.
+* `news_items` — id, provider, source, url, title, summary, published_at, retrieved_at, instruments text[], importance, content_hash (unique, dedupe), validation_status.
+* `economic_events` — id, provider, country, name, scheduled_at, importance, actual, forecast, previous, unit, retrieved_at; unique (provider, name, scheduled_at).
+
+**Phase 3–4 — analysis, debate, consensus** *(all immutable)*
+* `analysis_runs` — id, instrument, horizon, snapshot_id, started_at, finished_at, status, graph_version, config jsonb (weights, limits), token_budget, tokens_used.
+* `analyst_reports` — id, run_id, role, stage (`original|revised`), parent_report_id, model_id, bias (`bullish|bearish|neutral|withdrawn`), confidence, timeframe, supporting_evidence jsonb, opposing_evidence jsonb, evidence_ids text[], levels jsonb, expected_conditions, invalidation, data_sources jsonb, created_at.
+* `debate_messages` — id, run_id, round, speaker_role, target_role, claim, evidence_ids text[], created_at.
+* `votes` — id, run_id, role, report_id, direction, raw_confidence, weight_components jsonb (accuracy, calibration, evidence, freshness, timeframe), final_weight.
+* `consensus_reports` — id, run_id, decision (`STRONG_BUY…STRONG_SELL|NO_TRADE`), bullish_pct, bearish_pct, neutral_pct, weighted_score, disagreement, risk_status, veto_reasons jsonb, trade_plan jsonb, reasoning jsonb, created_at.
+* `prediction_outcomes` — id, report_id or consensus_id, evaluated_at, horizon_end, realised_return, hit bool, brier_component. (Outcomes are new rows; predictions are never modified.)
+* `analyst_reliability` — role, instrument, timeframe, window, n, directional_accuracy, brier, updated_at (derived, recomputable).
+
+**Phase 3 — model routing**
+* `model_registry` — id, name, provider (`ollama|openai_compatible|…`), model, base_url, approved bool, local bool, ctx_window, est_ram_gb, cost_in_per_mtok, cost_out_per_mtok, enabled.
+* `role_model_assignments` — role, primary_model_id, fallback_model_ids uuid[].
+* `model_usage` *(immutable)* — id, run_id, role, model_id, provider, tokens_in, tokens_out, latency_ms, est_cost_usd, outcome (`ok|error|timeout|fallback`), created_at.
+
+**Phase 6 — paper trading**
+* `paper_accounts` — id, name, base_ccy, starting_balance, created_at.
+* `paper_orders` — id, account_id, consensus_id nullable, instrument, side, type, requested_price, sl, tp, qty, status, created_at; status transitions stored in `paper_order_events` *(immutable)*.
+* `paper_fills` *(immutable)* — id, order_id, ts, price, qty, spread_cost, slippage, commission.
+* `paper_positions` — id, account_id, instrument, side, qty, avg_price, sl, tp, opened_at, closed_at, realised_pnl, swap.
+* `equity_snapshots` *(hypertable)* — account_id, ts, balance, equity, margin_used, drawdown.
+
+**Cross-cutting**: `alerts` (rule, fired_at, payload, acknowledged_at), `audit_log` *(immutable)* (actor, action, resource, ts, payload).
+
+---
+
+## 7. Agent interfaces
+
+Every analyst is a pure function over a validated snapshot:
+
+```python
+class AnalystInput(BaseModel):
+    run_id: UUID
+    role: Role
+    instrument: str
+    horizon: Literal["intraday", "short", "medium", "long"]
+    snapshot: MarketSnapshotView      # only the slices relevant to the role
+    untrusted_documents: list[QuotedDocument]   # news text, wrapped & labelled as data
+    prior_reports: list[AnalystReport] = []     # EMPTY in the independent stage
+
+class Evidence(BaseModel):
+    id: str               # stable hash of (source, datum) — used for de-duplication in voting
+    kind: Literal["price", "indicator", "macro", "news", "positioning", "statistic", "inference"]
+    statement: str
+    source: str           # provider + record id / URL
+    observed_at: datetime
+    is_estimate: bool     # e.g. inferred liquidity, hypotheses
+
+class AnalystReport(BaseModel):
+    role: Role
+    instrument: str
+    timeframe: str
+    bias: Literal["bullish", "bearish", "neutral", "withdrawn"]
+    confidence: confloat(ge=0, le=1)     # self-reported, NOT a win probability
+    supporting_evidence: list[Evidence]
+    opposing_evidence: list[Evidence]
+    key_levels: list[PriceLevel]
+    expected_conditions: str
+    invalidation: str
+    data_sources: list[str]
+```
+
+LLM outputs are parsed into these schemas; on parse failure the agent gets one
+repair attempt, then the report is recorded as `withdrawn` with the error.
+Evidence ids referenced by an agent must exist in the snapshot or in its own
+tool results — fabricated ids are rejected.
+
+Deterministic computation (indicators, statistics, position sizing, R:R,
+correlations) is done in Python and handed to the LLM as facts; LLMs interpret,
+they do not calculate. The Risk Officer's veto is rule-based code; the LLM only
+writes the narrative.
+
+---
+
+## 8. LangGraph workflow
+
+```
+collect_data → validate_data ──(invalid/stale)──► abort_no_trade
+                     │
+                     ▼
+         fan_out_independent_analysis   (8 analysts; sequential or bounded-parallel
+                     │                  per resource scheduler; no shared context)
+                     ▼
+            collect_reports → strategist_identify_disagreements
+                     │              │
+                     │      (disagreement > θ and rounds < max and tokens < budget)
+                     │              ▼
+                     │        debate_round ──► loop
+                     ▼
+               reassessment  (each analyst: maintain | revise | withdraw; originals kept)
+                     ▼
+               weighted_vote (deterministic)
+                     ▼
+               risk_review   (deterministic rules + narrative) ──veto──► decision=NO_TRADE/WAIT
+                     ▼
+               strategist_final_report → persist (immutable) → publish (Redis → WS)
+```
+
+State object: run metadata, snapshot id, `reports_original`, `debate_log`,
+`reports_revised`, `votes`, `risk_assessment`, `decision`, `budget` (tokens,
+rounds), `errors`. Each node persists its output before transitioning, so a
+crashed run is resumable/auditable. A breaking-news event of configured
+importance during a run sets `invalidated_by_news` and forces the strategist to
+re-collect data or conclude NO_TRADE.
+
+---
+
+## 9. Consensus mathematics (Phase 4)
+
+For analyst *i* with direction dᵢ ∈ {+1, 0, −1}:
+
+```
+wᵢ = accuracyᵢ^a · calibrationᵢ^b · evidenceᵢ^c · freshnessᵢ^d · timeframe_relᵢ^e
+score = Σ wᵢ·dᵢ·confᵢ / Σ wᵢ
+```
+
+* accuracy/calibration start at a neutral prior (Beta(1,1) ⇒ 0.5 and 1.0) and
+  are updated from `prediction_outcomes`.
+* evidence score counts **unique** evidence ids. An evidence id cited by k
+  analysts contributes 1/k to each — the same datum cannot confirm itself
+  repeatedly.
+* disagreement = weighted standard deviation of dᵢ.
+* thresholds (configurable): |score| ≥ 0.6 STRONG, ≥ 0.25 BUY/SELL, else
+  NEUTRAL/WAIT. NO_TRADE if data quality < min, disagreement > max, R:R < min,
+  high-impact event within blackout window, or Risk Officer veto — regardless
+  of vote.
+* Fully deterministic given stored inputs ⇒ reproducible; the `votes` table
+  stores every component.
+
+---
+
+## 10. Model routing
+
+* `model_registry` (DB) seeded from `MODEL_REGISTRY_FILE` (YAML). Providers are
+  adapters implementing `chat(messages, schema, max_tokens) -> Result`.
+* Task classes: `routine_report`, `extraction`, `debate`, `arbitration`.
+  Default: local for the first two, cloud (if configured *and approved*) for the
+  last two, else local.
+* Per-role manual override via `role_model_assignments`.
+* Fallback chain only within the approved set; an unapproved provider is never
+  used, and every fallback is logged to `model_usage` and surfaced in the UI.
+* Resource scheduler: a Redis semaphore `llm:local:slots` (default 1) and a
+  "loaded model" key; jobs needing a different local model wait until the
+  current batch finishes, avoiding two large models resident at once on 24 GB.
+  Ollama `keep_alive` is set per request.
+* Local-only mode: when cloud is unreachable or `CLOUD_LLM_ENABLED=false`, tasks
+  route locally and the UI lists capabilities that are degraded.
+
+---
+
+## 11. Phased implementation plan
+
+| Phase | Scope | Exit test |
+|---|---|---|
+| 1 Foundation | Repo, Compose (9 services), FastAPI, Alembic, Postgres/Timescale, Redis, Celery queues, Ollama connectivity, Next.js shell with 12 sections, API-key auth, paper-only guard, JSON logs, backup scripts | `docker compose up` healthy; backend tests; Ollama reachable/unreachable both reported correctly |
+| 2 Market intelligence | Instruments, provider adapters (OANDA/Twelve Data/FRED/Finnhub), candles M5–W1, calendar, news with dedupe, validation | Real provider fetch with user key; stale/duplicate/gap tests |
+| 3 Analyst team | Nine roles, schemas, registry, router, usage tracking | Each role returns a valid report from a real local model |
+| 4 Debate & consensus | LangGraph graph, debate, reassessment, voting, veto | Scenario tests (all bull/bear, split, veto, stale data, model down) |
+| 5 Gold dashboard | Charts, gold intel, analysts, debate room, consensus, WS | Playwright E2E against real backend |
+| 6 Paper trading | Account, simulator (spread, slippage, latency, gaps, partials, swap), metrics | Gap-through-stop and fill-realism tests |
+| 7 Intelligence improvement | Outcome evaluation, calibration, backtests | Recomputed weights reproducible |
+| 8 Hardening | Rate limits, dependency audit, perf, docs | Security checklist |

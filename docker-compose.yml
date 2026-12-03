@@ -1,0 +1,133 @@
+name: trading-hq
+
+# Ollama runs natively on macOS and is reached at host.docker.internal:11434.
+# All published ports bind to 127.0.0.1 only (local access control).
+
+x-backend-image: &backend-image
+  image: trading-hq-backend:local
+  build: ./backend
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hq}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-hq}
+  restart: unless-stopped
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # no-op on Docker Desktop, required on Linux
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-worker: &worker
+  <<: *backend-image
+  depends_on:
+    backend: { condition: service_healthy }
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.17.2-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hq}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-hq}
+      TIMESCALEDB_TELEMETRY: "off"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  backend:
+    <<: *backend-image
+    command: ["/app/docker-entrypoint.sh", "api"]
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthprobe"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  agent-orchestrator:
+    <<: *worker
+    # concurrency 1: only one local-LLM analysis job at a time (24 GB unified memory)
+    command: ["/app/docker-entrypoint.sh", "worker", "agents", "${AGENT_CONCURRENCY:-1}"]
+    healthcheck: &worker-health
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "agents"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  market-data-worker:
+    <<: *worker
+    command: ["/app/docker-entrypoint.sh", "worker", "market", "2"]
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "market"]
+
+  news-worker:
+    <<: *worker
+    command: ["/app/docker-entrypoint.sh", "worker", "news", "1"]
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "news"]
+
+  paper-trading-worker:
+    <<: *worker
+    command: ["/app/docker-entrypoint.sh", "worker", "paper", "1"]
+    healthcheck:
+      <<: *worker-health
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "paper"]
+
+  scheduler:
+    <<: *worker
+    command: ["/app/docker-entrypoint.sh", "beat"]
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.workers.healthcheck", "beat"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      BACKEND_API_KEY: ${API_KEY:?set API_KEY in .env}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
