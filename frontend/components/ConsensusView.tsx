@@ -68,7 +68,7 @@ export function ConsensusView() {
         </p>
       </div>
       {!c ? (
-        <Panel title="Decision" testId="no-consensus"><p className="text-slate-500">No decision yet. One is made at the end of every analyst run.</p></Panel>
+        <Panel title="Decision" testId="no-consensus"><p className="text-slate-500">No decision yet. One is made at the end of every analyst run; runs from before the Phase 4 update have none, so the first appears after the next run.</p></Panel>
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-3">

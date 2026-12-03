@@ -77,7 +77,7 @@ export function DebateView() {
         </p>
       </div>
       {!run ? (
-        <Panel title="Debate" testId="no-debate"><p className="text-slate-500">No analyst run yet.</p></Panel>
+        <Panel title="Debate" testId="no-debate"><p className="text-slate-500">No debated run yet. Runs from before the Phase 4 update had no debate or decision; the next run (scheduled, or the live test) will appear here.</p></Panel>
       ) : (
         <>
           <div className="grid gap-4 lg:grid-cols-3">
