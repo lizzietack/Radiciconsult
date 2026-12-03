@@ -66,3 +66,43 @@ export type ModelInfo = {
 };
 export type Usage = { hours: number; total_cost_usd: number; total_calls: number;
   items: { model_id: string; role: string; outcome: string; calls: number; tokens_in: number; tokens_out: number; avg_latency_ms: number | null; est_cost_usd: number }[] };
+
+export type DebateMessage = {
+  seq: number; round: number; speaker_role: string; target_role: string;
+  stance: "challenge" | "rebuttal" | "concession" | "support"; claim: string; evidence_ids: string[];
+  served_model: string | null; created_at: string;
+};
+export type DebateLog = {
+  held?: boolean; reason?: string; rounds?: number; stopped_because?: string | null; tokens?: number;
+  turns?: { role: string; round: number; ok: boolean; tokens: number; error: string | null }[];
+  reassessment?: { role: string; ok: boolean; decision?: string; bias?: string; error?: string }[];
+};
+export type Vote = {
+  role: string; report_id: string | null; stage: string; original_direction: string; direction: string;
+  confidence: number | null; components: Record<string, any>; weight: number;
+};
+export type TradePlan = {
+  side: "long" | "short"; entry: number; stop: number; target: number | null; reward_risk: number | null;
+  stop_distance: number | null; position_oz: number | null; risk_usd: number | null; notional_usd: number | null;
+  invalidation: string | null; horizon: string | null;
+};
+export type Consensus = {
+  id: string; run_id: string; instrument: string; created_at: string;
+  decision: string; pre_veto_decision: string; vote_decision: string | null;
+  judge_direction: string | null; judge_confidence: number | null;
+  bullish_pct: number; bearish_pct: number; neutral_pct: number; voters: number; withdrawn: number;
+  weighted_score: number | null; weighted_confidence: number | null; disagreement: number | null;
+  risk_status: "approved" | "vetoed" | "not_applicable"; approved: boolean;
+  veto_reasons: string[]; no_trade_reasons: string[]; trade_plan: TradePlan | null; reasoning: string[];
+  config: Record<string, any> | null; context: Record<string, any> | null; votes: Vote[];
+};
+export type RunWithDebate = AnalysisRun & {
+  revised: AnalystReport[]; debate: DebateLog; debate_messages: DebateMessage[]; consensus: Consensus | null;
+};
+export type ConsensusLatest = { consensus: Consensus | null; run: RunWithDebate | null };
+export type ConsensusHistoryItem = {
+  id: string; run_id: string; created_at: string; decision: string; pre_veto_decision: string;
+  judge_direction: string | null; weighted_score: number | null; disagreement: number | null;
+  risk_status: string; changed: boolean;
+};
+export type Verification = { consensus_id: string; reproducible: boolean; differences: string[] };

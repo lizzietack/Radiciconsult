@@ -297,7 +297,7 @@ The final direction is decided by Claude through the Anthropic API, not by the v
 
 ### 8b. Phase 3 run as built (2026-12-03)
 
-Phase 3 runs a fixed sequence; LangGraph arrives with the debate loop in Phase 4 and wraps these steps.
+Phase 3 ran a fixed sequence; Phase 4 wraps these same steps in the LangGraph workflow (8c).
 
 ```
 snapshot.build → (rejected → run aborted, judge records NO_TRADE without an API call)
@@ -319,27 +319,73 @@ snapshot.build → (rejected → run aborted, judge records NO_TRADE without an 
 
 ---
 
-## 9. Consensus mathematics (Phase 4)
+### 8c. Phase 4 workflow as built (2026-12-03)
 
-For analyst *i* with direction dᵢ ∈ {+1, 0, −1}:
+`app/agents/graph.py` is a LangGraph `StateGraph`:
 
 ```
-wᵢ = accuracyᵢ^a · calibrationᵢ^b · evidenceᵢ^c · freshnessᵢ^d · timeframe_relᵢ^e
-score = Σ wᵢ·dᵢ·confᵢ / Σ wᵢ
+prepare ──(snapshot rejected)──► abort (NO_TRADE consensus stored, judge records NO_TRADE) ──► END
+   │
+analyse (7 specialists) → risk_officer → strategist
+   │
+   ├─(disagreement)─► debate ──(open challenges, rounds and token budget left)──► debate
+   │                    │
+   │                 reassess (maintain | revise | withdraw; new stage="revised" rows)
+   │                    │
+   └─(none)─────────────┴──► vote (code) → judge (Claude) → decide (gates + risk review) → END
 ```
 
-* accuracy/calibration start at a neutral prior (Beta(1,1) ⇒ 0.5 and 1.0) and
-  are updated from `prediction_outcomes`.
-* evidence score counts **unique** evidence ids. An evidence id cited by k
-  analysts contributes 1/k to each — the same datum cannot confirm itself
-  repeatedly.
-* disagreement = weighted standard deviation of dᵢ.
-* thresholds (configurable): |score| ≥ 0.6 STRONG, ≥ 0.25 BUY/SELL, else
-  NEUTRAL/WAIT. NO_TRADE if data quality < min, disagreement > max, R:R < min,
-  high-impact event within blackout window, or Risk Officer veto — regardless
-  of vote.
-* Fully deterministic given stored inputs ⇒ reproducible; the `votes` table
-  stores every component.
+* **Debate trigger:** the Strategist named a disagreement between analysts with valid reports, or the tally
+  is split (bullish and bearish both present). Round 1: those analysts plus the Risk Officer. Each later
+  round: the analysts challenged in the round before. It ends when no challenge is open, at
+  `DEBATE_MAX_ROUNDS`, at `DEBATE_TOKEN_BUDGET`, or at the run's time budget; the reason is stored.
+* **Messages** (`debate_messages`, append-only): speaker, target, stance (challenge, rebuttal, concession,
+  support), claim, and at least one evidence id. The ids are restricted by the schema to the speaker's
+  evidence plus everything any analyst cited, and checked again on receipt.
+* **Reassessment:** each specialist who spoke or was challenged reads the whole debate and writes a full
+  report with a decision. "maintain" must keep the original bias. Originals are never changed. If a
+  reassessment fails, the original stands and the failure is recorded on the run.
+* **Claude** receives the original and revised reports, the debate transcript (with the cited facts'
+  statements) and the weighted vote.
+* **Not built yet:** resuming a crashed run from its last node (each node commits its output, so the trail
+  is auditable, but a restarted run starts again), and calibration from outcomes (Phase 7).
+
+---
+
+## 9. Consensus mathematics (as built, `app/consensus/`)
+
+For specialist *i* with direction dᵢ ∈ {+1, 0, −1} and confidence cᵢ ∈ [0, 1] (the Risk Officer and the
+Strategist do not vote):
+
+```
+wᵢ = accuracyᵢ^a · calibrationᵢ^b · evidenceᵢ^c · freshnessᵢ^d · timeframeᵢ^e    (exponents: CONSENSUS_WEIGHT_EXPONENTS)
+score = Σ wᵢ·dᵢ·cᵢ / Σ wᵢ          bullish/bearish/neutral % = share of Σ wᵢ
+disagreement = weighted standard deviation of dᵢ (0 = unanimous, 1 = evenly split bull/bear)
+```
+
+* **accuracy** = (1 + hits) / (2 + n), a Beta(1,1) prior: 0.5 for everyone until Phase 7 records
+  outcomes. **calibration** = 1.0 until then. Both are stored with n so the prior is visible.
+* **evidence**: each supporting fact counts 1/k when k voting analysts cite it (one datum cannot confirm a
+  direction k times); estimated facts count 0.6; citing opposing facts adds 0.5; divided by
+  `CONSENSUS_EVIDENCE_TARGET` (3) and clipped to [0.1, 1].
+* **freshness** = 1 − 0.5 × the share of cited facts whose snapshot input was flagged stale or missing.
+* **timeframe**: `CONSENSUS_TIMEFRAME_RELEVANCE` for the 1-3 day decision (H1 0.6, H4 1.0, D1 1.0, W1 0.7).
+* **Vote grade:** |score| ≥ 0.6 STRONG, ≥ 0.25 BUY/SELL, else NEUTRAL_WAIT; no valid votes = NO_TRADE.
+* **Decision** (`decision.decide`): Claude's direction, graded by the vote. STRONG needs the vote past the
+  strong threshold and Claude at ≥ 70%. A vote leaning the other way beyond 0.25 turns it into NO_TRADE.
+  Without a verdict, the vote's grade is used and the reasoning says so.
+* **No-trade gates**, whatever the vote: snapshot quality below `RISK_MIN_DATA_QUALITY`, fewer than
+  `CONSENSUS_MIN_VOTERS` valid votes, disagreement above `CONSENSUS_MAX_DISAGREEMENT`, news of relevance ≥
+  `CRITICAL_NEWS_MIN_RELEVANCE` or a high-impact release arriving during the run, or the quote going stale
+  by decision time.
+* **Risk review** of a BUY/SELL: that side's reward:risk ≥ `RISK_MIN_RR`, no high-impact event inside the
+  blackout, H4 volatility below the 95th percentile, and (if `RISK_OFFICER_CAN_VETO`) the Risk Officer did
+  not rate it unacceptable. A veto makes the decision NO_TRADE. Database checks on `consensus_reports`
+  refuse any row that carries a veto reason and is not NO_TRADE, and any approval without a trade plan,
+  a directional decision and empty veto and no-trade lists.
+* **Reproducible:** every input (ballots, config, judge verdict, risk numbers, gate context) is stored in
+  `consensus_reports.inputs`; `GET /consensus/verify/{id}` recomputes and compares. Votes are stored in
+  `votes` with every component.
 
 ---
 

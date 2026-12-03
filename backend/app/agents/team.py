@@ -1,9 +1,8 @@
-"""One analyst-team run: snapshot -> evidence -> 7 independent specialists -> Risk Officer -> Strategist
--> Claude's verdict. Every report is stored as soon as it exists.
+"""Analyst-team runs: the entry point (the workflow itself is app/agents/graph.py) and the read side.
 
 Independence: each specialist sees only the evidence catalogue, never another analyst's report. The Risk
 Officer then reviews what the specialists propose, and the Strategist reads all eight.
-Debate, reassessment, weighted voting and the enforced veto are Phase 4.
+Then the debate, reassessment, weighted vote, Claude's verdict and the risk review (Phase 4).
 """
 
 import contextlib
@@ -16,19 +15,25 @@ import redis
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents import analyst, judge, strategist
-from app.agents.roles import RISK_OFFICER, SPECIALISTS, Role
-from app.analysis import evidence
+from app.agents import judge
+from app.agents.roles import Role
 from app.core.config import get_settings
-from app.data import snapshot
-from app.llm.router import Router, assigned_model
-from app.models import AnalysisRunRow, AnalystReportRow, JudgeVerdictRow, ModelUsageRow
+from app.llm.router import Router
+from app.models import (
+    AnalysisRunRow,
+    AnalystReportRow,
+    ConsensusReportRow,
+    DebateMessageRow,
+    JudgeVerdictRow,
+    ModelUsageRow,
+    VoteRow,
+)
 
 log = logging.getLogger(__name__)
 BUSY_KEY = "hq:busy:agents"
 
 
-def _progress(run_id, step: int, role: str) -> None:
+def _progress(run_id, stage: str) -> None:
     """Tell the dashboard the agents worker is busy (it cannot answer heartbeats during a run)."""
     s = get_settings()
     with contextlib.suppress(redis.RedisError):
@@ -38,9 +43,7 @@ def _progress(run_id, step: int, role: str) -> None:
                 {
                     "task": "analyst run",
                     "run_id": str(run_id),
-                    "step": step,
-                    "of": 9,
-                    "role": role,
+                    "stage": stage,
                     "at": datetime.now(UTC).isoformat(),
                 }
             ),
@@ -124,110 +127,24 @@ def run(
     judge_client=None,
     with_judge: bool = True,
 ) -> dict:
-    s = get_settings()
-    t0 = time.monotonic()
-    snap = snapshot.build(db, symbol)
-    cfg = {
-        "models": {r.key: assigned_model(r.key) for r in (*SPECIALISTS, RISK_OFFICER)}
-        | {"strategist": assigned_model("strategist")},
-        "fallbacks": s.llm_fallback_models,
-        "cloud_llm_enabled": s.cloud_llm_enabled,
-        "risk_rules": {
-            "min_rr": s.risk_min_rr,
-            "stop_atr_multiple": s.risk_stop_atr_multiple,
-            "event_blackout_hours": s.risk_event_blackout_hours,
-            "risk_per_trade_pct": s.risk_per_trade_pct,
-            "reference_equity": s.paper_reference_equity,
-        },
-    }
-    run_row = AnalysisRunRow(
-        instrument=symbol, snapshot_id=snap.id, status="running", trigger=trigger, config=cfg
-    )
-    db.add(run_row)
-    db.commit()
-    db.refresh(run_row)
+    """One full run through the LangGraph workflow (app/agents/graph.py)."""
+    from app.agents import graph
 
-    if snap.validation_status == "rejected":
-        reason = ", ".join(snap.data_quality.get("blocking", []))
-        run_row.status, run_row.error, run_row.finished_at = (
-            "aborted",
-            f"snapshot rejected: {reason}",
-            datetime.now(UTC),
-        )
-        db.commit()
-        verdict = (
-            judge.judge(db, symbol, snap=snap, run_id=run_row.id, client=judge_client).as_dict()
-            if with_judge
-            else None
-        )
-        if verdict and verdict.get("verdict_id"):
-            run_row.judge_verdict_id = verdict["verdict_id"]
-            db.commit()
-        return {"run_id": str(run_row.id), "status": "aborted", "detail": reason, "judge": verdict}
-
-    cat = evidence.build(db, snap)
-    run_row.evidence = {"facts": [f.as_dict() for f in cat.facts.values()], "gaps": cat.gaps}
-    run_row.risk = cat.computed.get("risk", {})
-    db.commit()
-
-    router = router or Router(db, run_id=run_row.id)
-    router.run_id = run_row.id
-    budget = s.analysis_max_minutes * 60
-    reports: list[dict] = []
-    for i, role in enumerate(SPECIALISTS, 1):
-        _progress(run_row.id, i, role.key)
-        rep = (
-            _out_of_time(role, s.analysis_max_minutes)
-            if time.monotonic() - t0 > budget
-            else analyst.analyse(role, cat, router)
-        )
-        reports.append(_store(db, run_row, rep))
-        log.info("analyst_report", extra={"role": role.key, "status": rep["status"], "bias": rep["bias"]})
-
-    _progress(run_row.id, 8, RISK_OFFICER.key)
-    if time.monotonic() - t0 > budget:
-        risk_rep = _out_of_time(RISK_OFFICER, s.analysis_max_minutes)
-    else:
-        ctx = f"\n<specialist_reports>\n{analyst.peer_summary(reports)}\n</specialist_reports>\n"
-        risk_rep = analyst.analyse(RISK_OFFICER, cat, router, context=ctx)
-    risk_rep.setdefault("extra", {})["risk_engine"] = cat.computed.get("risk", {})
-    reports.append(_store(db, run_row, risk_rep))
-
-    _progress(run_row.id, 9, "strategist")
-    if time.monotonic() - t0 > budget:
-        strat_rep = _out_of_time(strategist.STRATEGIST, s.analysis_max_minutes)
-        t = strategist.tally(reports)
-    else:
-        strat_rep, t = strategist.synthesise(reports, cat, router)
-    reports.append(_store(db, run_row, strat_rep))
-
-    ok = [r for r in reports if r["status"] == "ok"]
-    run_row.tally = t
-    run_row.status = "completed" if len(ok) == len(reports) else "degraded" if ok else "failed"
-    run_row.finished_at = datetime.now(UTC)
-    db.commit()
-    idle()
-
-    verdict = None
-    if with_judge:
-        verdict = judge.judge(
-            db,
-            symbol,
-            analyst_reports=judge_view(reports, cat.computed.get("risk", {})),
-            snap=snap,
-            run_id=run_row.id,
-            client=judge_client,
-            team_status=run_row.status,
-        ).as_dict()
-        if verdict.get("verdict_id"):
-            run_row.judge_verdict_id = verdict["verdict_id"]
-            db.commit()
+    ctx = graph.Ctx(db, symbol, trigger, router, judge_client, with_judge)
+    try:
+        final = graph.run(ctx)
+    finally:
+        idle()
+    t = final.get("tally") or {}
     return {
-        "run_id": str(run_row.id),
-        "status": run_row.status,
-        "tally": t["counts"],
-        "minutes": round((time.monotonic() - t0) / 60, 1),
-        "judge": verdict,
+        "run_id": final["run_id"],
+        "status": ctx.run.status,
+        "detail": ctx.run.error,
+        "tally": t.get("counts"),
+        "debate": ctx.run.debate or None,
+        "minutes": round((time.monotonic() - ctx.t0) / 60, 1),
+        "judge": final.get("judge"),
+        "consensus": final.get("consensus"),
     }
 
 
@@ -266,7 +183,15 @@ def serialize_run(db: Session, run_row: AnalysisRunRow, with_evidence: bool = Fa
     from app.agents.roles import ALL_ROLES
 
     order = {r.key: i for i, r in enumerate(ALL_ROLES)}
-    reps = db.scalars(select(AnalystReportRow).where(AnalystReportRow.run_id == run_row.id)).all()
+    reps = db.scalars(
+        select(AnalystReportRow)
+        .where(AnalystReportRow.run_id == run_row.id)
+        .order_by(AnalystReportRow.created_at)
+    ).all()
+    msgs = db.scalars(
+        select(DebateMessageRow).where(DebateMessageRow.run_id == run_row.id).order_by(DebateMessageRow.seq)
+    ).all()
+    cons = db.scalars(select(ConsensusReportRow).where(ConsensusReportRow.run_id == run_row.id)).first()
     usage = db.scalars(select(ModelUsageRow).where(ModelUsageRow.run_id == run_row.id)).all()
     verdict = db.get(JudgeVerdictRow, run_row.judge_verdict_id) if run_row.judge_verdict_id else None
     out = {
@@ -281,7 +206,17 @@ def serialize_run(db: Session, run_row: AnalysisRunRow, with_evidence: bool = Fa
         "risk": run_row.risk,
         "tally": run_row.tally,
         "error": run_row.error,
-        "reports": sorted((serialize_report(r) for r in reps), key=lambda r: order.get(r["role"], 99)),
+        "reports": sorted(
+            (serialize_report(r) for r in reps if r.stage == "original"),
+            key=lambda r: order.get(r["role"], 99),
+        ),
+        "revised": sorted(
+            (serialize_report(r) for r in reps if r.stage == "revised"),
+            key=lambda r: order.get(r["role"], 99),
+        ),
+        "debate": run_row.debate or {},
+        "debate_messages": [serialize_message(m) for m in msgs],
+        "consensus": serialize_consensus(db, cons) if cons else None,
         "usage": {
             "calls": len(usage),
             "tokens_in": sum(u.tokens_in for u in usage),
@@ -296,6 +231,115 @@ def serialize_run(db: Session, run_row: AnalysisRunRow, with_evidence: bool = Fa
     if with_evidence:
         out["evidence"] = run_row.evidence
     return out
+
+
+def serialize_message(m: DebateMessageRow) -> dict:
+    return {
+        "seq": m.seq,
+        "round": m.round,
+        "speaker_role": m.speaker_role,
+        "target_role": m.target_role,
+        "stance": m.stance,
+        "claim": m.claim,
+        "evidence_ids": m.evidence_ids,
+        "served_model": m.served_model,
+        "created_at": m.created_at.isoformat(),
+    }
+
+
+def serialize_consensus(db: Session, c: ConsensusReportRow, with_inputs: bool = False) -> dict:
+    votes = db.scalars(select(VoteRow).where(VoteRow.consensus_id == c.id).order_by(VoteRow.role)).all()
+    out = {
+        "id": str(c.id),
+        "run_id": str(c.run_id),
+        "instrument": c.instrument,
+        "created_at": c.created_at.isoformat(),
+        "decision": c.decision,
+        "pre_veto_decision": c.pre_veto_decision,
+        "vote_decision": c.vote_decision,
+        "judge_direction": c.judge_direction,
+        "judge_confidence": c.judge_confidence,
+        "bullish_pct": c.bullish_pct,
+        "bearish_pct": c.bearish_pct,
+        "neutral_pct": c.neutral_pct,
+        "voters": c.voters,
+        "withdrawn": c.withdrawn,
+        "weighted_score": c.weighted_score,
+        "weighted_confidence": c.weighted_confidence,
+        "disagreement": c.disagreement,
+        "risk_status": c.risk_status,
+        "approved": c.approved,
+        "veto_reasons": c.veto_reasons,
+        "no_trade_reasons": c.no_trade_reasons,
+        "trade_plan": c.trade_plan,
+        "reasoning": c.reasoning,
+        "config": c.inputs.get("config"),
+        "context": c.inputs.get("context"),
+        "votes": [
+            {
+                "role": v.role,
+                "report_id": str(v.report_id) if v.report_id else None,
+                "stage": v.stage,
+                "original_direction": v.original_direction,
+                "direction": v.direction,
+                "confidence": v.confidence,
+                "components": v.components,
+                "weight": v.weight,
+            }
+            for v in votes
+        ],
+    }
+    if with_inputs:
+        out["inputs"] = c.inputs
+    return out
+
+
+STORED_FIELDS = (
+    "decision",
+    "pre_veto_decision",
+    "vote_decision",
+    "judge_direction",
+    "judge_confidence",
+    "risk_status",
+    "approved",
+    "veto_reasons",
+    "no_trade_reasons",
+    "trade_plan",
+    "reasoning",
+)
+
+
+def verify_consensus(db: Session, c: ConsensusReportRow) -> dict:
+    """Recompute the decision from the stored inputs and compare it with what was stored."""
+    from app.consensus import decision
+
+    out = decision.compute(c.inputs)
+    agg = out["aggregate"]
+    stored = {k: getattr(c, k) for k in STORED_FIELDS} | {
+        "bullish_pct": c.bullish_pct,
+        "bearish_pct": c.bearish_pct,
+        "neutral_pct": c.neutral_pct,
+        "weighted_score": c.weighted_score,
+        "disagreement": c.disagreement,
+        "voters": c.voters,
+    }
+    fresh = {k: out[k] for k in STORED_FIELDS} | {
+        "bullish_pct": agg["bullish_pct"],
+        "bearish_pct": agg["bearish_pct"],
+        "neutral_pct": agg["neutral_pct"],
+        "weighted_score": agg["score"],
+        "disagreement": agg["disagreement"],
+        "voters": agg["voters"],
+    }
+    stored_votes = {
+        v.role: (v.direction, v.weight)
+        for v in db.scalars(select(VoteRow).where(VoteRow.consensus_id == c.id))
+    }
+    fresh_votes = {v["role"]: (v["direction"], v["weight"]) for v in out["votes"]}
+    diffs = [k for k in stored if stored[k] != fresh[k]]
+    if stored_votes != fresh_votes:
+        diffs.append("votes")
+    return {"consensus_id": str(c.id), "reproducible": not diffs, "differences": diffs, "recomputed": fresh}
 
 
 def latest_run(db: Session, symbol: str) -> AnalysisRunRow | None:

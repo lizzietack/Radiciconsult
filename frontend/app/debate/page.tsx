@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { DebateView } from "@/components/DebateView";
 
 export default function Page() {
-  return <PlannedSection href="/debate" />;
+  return <DebateView />;
 }

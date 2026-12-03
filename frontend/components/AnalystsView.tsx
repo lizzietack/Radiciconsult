@@ -91,7 +91,7 @@ export function AnalystsView() {
         <h1 className="text-lg font-semibold">AI Analyst Team · XAUUSD</h1>
         <p className="text-sm text-slate-400">
           Seven specialists analyse the same verified data independently, the Risk Officer reviews them, the Chief
-          Strategist reports where they disagree, and Claude gives the final verdict. Debate and weighted voting come in Phase 4.
+          Strategist reports where they disagree. Disagreements go to the Debate Room; the decision is in the Consensus Centre.
         </p>
       </div>
 
@@ -130,7 +130,7 @@ export function AnalystsView() {
                   <Row k="size (1% risk)" v={`${risk.position_oz?.toFixed(2)} oz`} />
                   <Row k="next high-impact event" v={risk.hours_to_next_high_impact == null ? "none stored" : `${risk.hours_to_next_high_impact.toFixed(1)} h`} />
                   {(risk.veto_conditions ?? []).map((v: string, i: number) => <p key={i} className="text-xs text-gold-400">• {v}</p>)}
-                  <p className="mt-1 text-xs text-slate-500">Veto enforcement on trade proposals arrives with Phase 4.</p>
+                  <p className="mt-1 text-xs text-slate-500">These conditions veto any trade proposal (see the Consensus Centre).</p>
                 </>
               ) : <p className="text-slate-500">Not computed for this run.</p>}
             </Panel>

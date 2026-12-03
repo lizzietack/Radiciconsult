@@ -32,6 +32,9 @@ SYM = "BTCUSD"
 LOCAL = ModelSpec("local-default", "ollama", "sim-model", local=True, approved=True)
 TF_MIN = {"M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
 BIAS = {"Technical Analyst": "bullish", "Intermarket Analyst": "bearish"}
+DEBATE: dict = {}  # title -> stance forced in every round
+REASSESS: dict = {}  # title -> (decision, bias) after the debate
+RISK_RATING: dict = {}
 
 
 def price(i: int) -> float:
@@ -124,6 +127,26 @@ def fake_chat(prompts: list, fail: dict | None = None):
                 raise r
             return ChatResult(r, spec.model, 10, 5, 7)
         props = schema["properties"]
+        if "messages" in props:  # a debate turn
+            item = props["messages"]["items"]["properties"]
+            targets, ids = item["target_role"]["enum"], item["evidence_ids"]["items"]["enum"]
+            me = next((r.key for r in ALL_ROLES if r.title == title), None)
+            first = "Round 1." in messages[0]["content"]
+            target = next(
+                t for t in (("intermarket" if me == "technical" else "technical"), *targets) if t in targets
+            )
+            stance = DEBATE.get(title, "challenge" if first else "concession")
+            body = {
+                "messages": [
+                    {
+                        "target_role": target,
+                        "stance": stance,
+                        "claim": f"{title} argues",
+                        "evidence_ids": ids[:1],
+                    }
+                ]
+            }
+            return ChatResult(json.dumps(body), "sim-model:7b", 800, 100, 900)
         if "consensus_strength" in props:
             ids = props["disagreements"]["items"]["properties"]["evidence_ids"]["items"]["enum"]
             body = {
@@ -158,7 +181,10 @@ def fake_chat(prompts: list, fail: dict | None = None):
                 "hypotheses": [],
             }
             if "assessment" in props:
-                body["assessment"] = "caution"
+                body["assessment"] = RISK_RATING.get("value", "caution")
+            if "decision" in props:  # reassessment after the debate
+                decision, new_bias = REASSESS.get(title, ("maintain", bias))
+                body |= {"decision": decision, "bias": new_bias, "change_reason": f"{title}: {decision}"}
         return ChatResult(json.dumps(body), "sim-model:7b", 1000, 200, 1500)
 
     return fn
@@ -177,6 +203,7 @@ def cfg(monkeypatch):
         ("role_models", {}),
         ("llm_fallback_models", []),
         ("cloud_llm_enabled", False),
+        ("debate_enabled", False),  # Phase 3 behaviour; the debate is tested in test_workflow.py
     ):
         monkeypatch.setattr(s, k, v)
 

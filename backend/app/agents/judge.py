@@ -83,6 +83,10 @@ with the better-evidenced case and say where you disagree. The analysts are smal
 facts they cite (in [brackets]) are computed from stored data and are reliable, but their \
 interpretations may be wrong. The risk engine's numbers are deterministic. A withdrawn analyst produced \
 no valid report; do not guess what it would have said.
+- When a debate took place, reports marked "revised" are the analysts' views after it; the originals are \
+kept for comparison. The weighted vote is arithmetic computed in code from those views: a cross-check, \
+not a decision. A directional verdict the vote strongly opposes, or one the risk rules veto, ends as \
+no trade.
 - Confidence is your probability (0-100) that the direction is right over the horizon. Keep it \
 calibrated: mixed evidence belongs near 50, and a NEUTRAL call means you expect no meaningful move.
 - Choose NO_TRADE when the data is too thin, stale or contradictory to judge, or a high-impact event \
@@ -150,7 +154,11 @@ def _candles_csv(db: Session, symbol: str) -> str:
 
 
 def build_prompt(
-    db: Session, snap: MarketSnapshotRow, analyst_reports: list[dict] | None, team_status: str | None = None
+    db: Session,
+    snap: MarketSnapshotRow,
+    analyst_reports: list[dict] | None,
+    team_status: str | None = None,
+    debate: str | None = None,
 ) -> str:
     p = snap.payload
     news = "\n".join(
@@ -183,7 +191,7 @@ def build_prompt(
 <analyst_reports>
 {reports}
 </analyst_reports>
-
+{debate or ""}
 Give your verdict."""
 
 
@@ -268,6 +276,7 @@ def judge(
     snap: MarketSnapshotRow | None = None,
     run_id=None,
     team_status: str | None = None,
+    debate: str | None = None,
 ) -> JudgeResult:
     s = get_settings()
     if not s.claude_judge_enabled:
@@ -298,7 +307,7 @@ def judge(
         )
 
     client = client or make_client()
-    prompt = build_prompt(db, snap, analyst_reports, team_status)
+    prompt = build_prompt(db, snap, analyst_reports, team_status, debate)
     try:
         resp = client.beta.messages.create(
             model=s.claude_judge_model,

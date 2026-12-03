@@ -22,7 +22,7 @@ def test_ready_reports_db_and_redis():
     assert r.status_code == 200, r.text
     checks = r.json()["checks"]
     assert checks["database"]["ok"] and checks["redis"]["ok"]
-    assert checks["database"]["migration"] == "0005"
+    assert checks["database"]["migration"] == "0006"
 
 
 def test_timescaledb_enabled():
@@ -112,8 +112,21 @@ def test_analysis_and_llm_endpoints():
     m = httpx.get(f"{BASE}/api/v1/llm/models", headers=h, timeout=15).json()
     ids = {x["id"]: x for x in m["models"]}
     assert ids["local-default"]["usable"] and not ids["openai-compatible-example"]["usable"]
-    assert "api_key" not in r.text.lower() and KEY not in r.text
+    # No key field or key value may appear (a message naming an unset variable is fine).
+    assert '"api_key"' not in r.text.lower() and KEY not in r.text
     u = httpx.get(f"{BASE}/api/v1/llm/usage?hours=24", headers=h, timeout=10).json()
     assert {"items", "total_cost_usd", "total_calls"} <= set(u)
     assert httpx.get(f"{BASE}/api/v1/analysis/runs/not-a-uuid", headers=h).status_code == 404
     assert httpx.get(f"{BASE}/api/v1/llm/models").status_code == 401
+
+
+def test_consensus_endpoints():
+    h = {"X-API-Key": KEY}
+    r = httpx.get(f"{BASE}/api/v1/consensus/XAUUSD/latest", headers=h, timeout=10)
+    assert r.status_code == 200, r.text
+    assert set(r.json()) == {"consensus", "run"}
+    hist = httpx.get(f"{BASE}/api/v1/consensus/XAUUSD/history?limit=5", headers=h, timeout=10)
+    assert hist.status_code == 200 and isinstance(hist.json(), list)
+    assert httpx.get(f"{BASE}/api/v1/consensus/verify/not-a-uuid", headers=h).status_code == 404
+    assert httpx.get(f"{BASE}/api/v1/consensus/NOPE/latest", headers=h).status_code == 404
+    assert httpx.get(f"{BASE}/api/v1/consensus/XAUUSD/latest").status_code == 401

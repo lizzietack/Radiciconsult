@@ -91,6 +91,32 @@ class Settings(BaseSettings):
     risk_stop_atr_multiple: float = 1.5  # stop distance in H4 ATRs
     risk_min_rr: float = 1.5
     risk_event_blackout_hours: float = 2.0
+    # Lowest snapshot quality a trade may rest on: "valid" (default) or "warning".
+    risk_min_data_quality: Literal["valid", "warning"] = "valid"
+    risk_officer_can_veto: bool = True  # the Risk Officer rating a proposal "unacceptable" also vetoes it
+
+    # --- Debate and reassessment (Phase 4) ---
+    debate_enabled: bool = True
+    debate_max_rounds: int = 2
+    debate_token_budget: int = 80_000  # input + output tokens across all debate and reassessment calls
+
+    # --- Consensus engine (Phase 4): deterministic, see docs/ARCHITECTURE.md section 9 ---
+    consensus_threshold: float = 0.25  # |weighted score| for BUY / SELL
+    consensus_strong_threshold: float = 0.6  # for STRONG_BUY / STRONG_SELL
+    consensus_strong_judge_confidence: int = 70  # Claude must also be this confident for STRONG
+    consensus_max_disagreement: float = 0.75  # weighted std of directions (0-1); above = NO_TRADE
+    consensus_min_voters: int = 4  # fewer valid specialist votes = NO_TRADE
+    consensus_evidence_target: float = 3.0  # independent supporting facts for a full evidence score
+    consensus_weight_exponents: dict[str, float] = {
+        "accuracy": 1.0,
+        "calibration": 1.0,
+        "evidence": 1.0,
+        "freshness": 1.0,
+        "timeframe": 1.0,
+    }
+    consensus_timeframe_relevance: dict[str, float] = {"H1": 0.6, "H4": 1.0, "D1": 1.0, "W1": 0.7}
+    # News arriving during a run with at least this keyword relevance (see data/news_rules.py) forces NO_TRADE.
+    critical_news_min_relevance: int = 3
 
     # --- Claude as the final judge of market direction (approved by the user). ---
     # Runs only when ANTHROPIC_API_KEY is set. It produces a research verdict; it never places trades.

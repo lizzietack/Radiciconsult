@@ -41,6 +41,7 @@ class RouteResult:
     served_model: str | None = None
     attempts: int = 0
     errors: list[str] = field(default_factory=list)
+    tokens: int = 0  # input + output tokens across every attempt
 
 
 def assigned_model(role: str) -> str:
@@ -98,6 +99,7 @@ class Router:
     ):
         self.db, self.run_id, self.chat_fn, self.lock_factory = db, run_id, chat_fn, lock_factory
         self.reg = reg if reg is not None else registry.load()
+        self.tokens_used = 0  # across all calls through this router
 
     def _record(
         self, role, spec: ModelSpec, attempt: int, outcome: str, res: ChatResult | None, error=None, ms=None
@@ -150,8 +152,12 @@ class Router:
         schema: dict,
         validate: Callable[[str], Any],
         max_tokens: int = 2048,
+        label: str | None = None,
     ) -> RouteResult:
+        """label: what usage rows record as the role (e.g. "technical:debate"); the model is still the
+        one assigned to `role`."""
         models, skipped = chain(role, self.reg)
+        rec = label or role
         result = RouteResult(ok=False, errors=list(skipped))
         if not models:
             result.errors.append("no usable model for this role")
@@ -166,13 +172,15 @@ class Router:
                     res = self._call(spec, system, msgs, schema, max_tokens)
                 except LLMError as e:
                     ms = int((time.monotonic() - t0) * 1000)
-                    self._record(role, spec, attempt, e.kind, None, e.message, ms)
+                    self._record(rec, spec, attempt, e.kind, None, e.message, ms)
                     result.errors.append(f"{spec.id}: {e}")
                     break  # this model failed: next model in the chain
+                result.tokens += res.tokens_in + res.tokens_out
+                self.tokens_used += res.tokens_in + res.tokens_out
                 try:
                     value = validate(res.text)
                 except InvalidOutput as e:
-                    self._record(role, spec, attempt, "invalid_output", res, str(e))
+                    self._record(rec, spec, attempt, "invalid_output", res, str(e))
                     result.errors.append(f"{spec.id}: invalid output: {e}")
                     if repair:
                         break
@@ -185,7 +193,7 @@ class Router:
                         },
                     ]
                     continue
-                self._record(role, spec, attempt, "ok", res)
+                self._record(rec, spec, attempt, "ok", res)
                 result.ok, result.value, result.model, result.served_model = (
                     True,
                     value,

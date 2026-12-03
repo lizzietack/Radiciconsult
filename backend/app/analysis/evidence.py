@@ -555,6 +555,12 @@ def _sentiment(cat: Catalogue) -> None:
     cat.gap("sentiment", "no volatility index (GVZ/VIX) feed configured")
 
 
+def quality_ok(status: str) -> bool:
+    """Whether a snapshot's validation status meets RISK_MIN_DATA_QUALITY."""
+    allowed = {"valid"} if get_settings().risk_min_data_quality == "valid" else {"valid", "warning"}
+    return status in allowed
+
+
 def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
     """Deterministic risk numbers. The Risk Officer's model only explains them."""
     s = get_settings()
@@ -589,8 +595,10 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         "ret5d_p5": p5,
     }
     rules = []
-    if snap.validation_status != "valid":
-        rules.append(f"data quality is '{snap.validation_status}' rather than valid")
+    if not quality_ok(snap.validation_status):
+        rules.append(
+            f"data quality is '{snap.validation_status}', below the minimum '{s.risk_min_data_quality}'"
+        )
     if hrs is not None and hrs <= s.risk_event_blackout_hours:
         rules.append(f"high-impact event in {hrs:.1f} h (blackout {s.risk_event_blackout_hours} h)")
     best = max((x for x in (rr_long, rr_short) if x is not None), default=None)

@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.data import instruments
 from app.db.session import get_db
 from app.llm import registry, router
-from app.models import AnalysisRunRow, ModelUsageRow
+from app.models import AnalysisRunRow, ConsensusReportRow, ModelUsageRow
 from app.workers.celery_app import celery_app
 
 api = APIRouter(tags=["analysis"])
@@ -96,9 +96,66 @@ def run_detail(run_id: str, db: DbDep) -> dict:
     return team.serialize_run(db, row, with_evidence=True)
 
 
+@api.get("/consensus/{symbol}/latest")
+def consensus_latest(symbol: str, db: DbDep) -> dict:
+    """The latest decision with its votes, plus the run's debate (for the Consensus Centre and Debate Room)."""
+    sym = _symbol(symbol)
+    c = db.scalars(
+        select(ConsensusReportRow)
+        .where(ConsensusReportRow.instrument == sym)
+        .order_by(ConsensusReportRow.created_at.desc())
+        .limit(1)
+    ).first()
+    if c is None:
+        return {"consensus": None, "run": None}
+    run = db.get(AnalysisRunRow, c.run_id)
+    return {"consensus": team.serialize_consensus(db, c), "run": team.serialize_run(db, run)}
+
+
+@api.get("/consensus/{symbol}/history")
+def consensus_history(symbol: str, db: DbDep, limit: Annotated[int, Query(ge=1, le=200)] = 30) -> list[dict]:
+    """Recent decisions, newest first, marking where the decision changed."""
+    rows = db.scalars(
+        select(ConsensusReportRow)
+        .where(ConsensusReportRow.instrument == _symbol(symbol))
+        .order_by(ConsensusReportRow.created_at.desc())
+        .limit(limit)
+    ).all()
+    out = []
+    for i, c in enumerate(rows):
+        prev = rows[i + 1].decision if i + 1 < len(rows) else None
+        out.append(
+            {
+                "id": str(c.id),
+                "run_id": str(c.run_id),
+                "created_at": c.created_at.isoformat(),
+                "decision": c.decision,
+                "pre_veto_decision": c.pre_veto_decision,
+                "judge_direction": c.judge_direction,
+                "weighted_score": c.weighted_score,
+                "disagreement": c.disagreement,
+                "risk_status": c.risk_status,
+                "changed": prev is not None and prev != c.decision,
+            }
+        )
+    return out
+
+
+@api.get("/consensus/verify/{consensus_id}")
+def consensus_verify(consensus_id: str, db: DbDep) -> dict:
+    """Recompute a stored decision from its stored inputs: the result must match exactly."""
+    try:
+        c = db.get(ConsensusReportRow, uuid.UUID(consensus_id))
+    except ValueError:
+        c = None
+    if c is None:
+        raise HTTPException(404, "consensus report not found")
+    return team.verify_consensus(db, c)
+
+
 @api.post("/analysis/{symbol}")
 def request_run(symbol: str) -> dict:
-    """Queue a full team run now (local models, then one Claude verdict). Poll /sync/result/{task_id}."""
+    """Queue a full run now (analysts, debate, vote, Claude's verdict, risk review). Poll /sync/result/{task_id}."""
     sym = _symbol(symbol)
     t = celery_app.send_task("hq.agents.analyse", kwargs={"symbol": sym})
     return {"task_id": t.id, "instrument": sym}

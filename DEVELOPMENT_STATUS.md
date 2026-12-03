@@ -7,8 +7,8 @@ Last updated: 2026-12-03 (UTC)
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
 | 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
 | 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
-| 4 Debate & consensus | Partly started: **the final judge (Claude) is built and working with real data**, and now reads the analysts' reports. Debate, reassessment, weighted voting and the enforced veto are not started. |
-| 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
+| 4 Debate & consensus | **Built and tested with simulated model replies. Not yet run on real models.** LangGraph workflow, debate, reassessment, weighted voting, Claude's verdict, no-trade rules and the risk veto (enforced in the database). The exit check is a live run on the user's PC: see "Phase 4" below. |
+| 5 Gold dashboard | Not started. Built early: the gold chart and timeframe selector (Phase 2), the Debate Room and Consensus Centre pages (Phase 4). |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
@@ -26,8 +26,53 @@ Last updated: 2026-12-03 (UTC)
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
 | Final judgement by Claude | **Working** (2026-12-03): first real verdict on XAUUSD, NO_TRADE at 45% confidence, with reasoning that cites the real price action, FRED real yields and a news headline. |
 | All nine analyst roles produce structured outputs | **Met** (2026-12-03, user's PC): 9 of 9 valid on the first attempt from OpenAI `gpt-5-mini`, 16-33 s each, about $0.03 per run. With a local model on that PC's CPU, only 3 of 9 finished within the 10-minute limit. |
-| Missing data and failed AI services are handled safely | Partly: tested for the analyst team (model down, invalid output, time budget, rejected data) with simulated failures. |
-| All other criteria | Phase 4 and later |
+| Missing data and failed AI services are handled safely | Partly: tested with simulated failures for the analyst team (model down, invalid output, time budget, rejected data) and the Phase 4 workflow (model and Claude unreachable mid-run, stale data, critical news). |
+| Agents can independently disagree | **Not yet met on real data.** The specialists cannot see each other's reports before the debate (tested), and a real run on the user's PC has produced split votes (bullish and bearish analysts in the same run), but no real Phase 4 run has been checked yet. |
+| The debate process works | **Not yet met.** Built and tested with simulated replies; awaiting the live test on real models. |
+| The consensus engine produces reproducible results | **Not yet met on real data.** Recomputation from stored inputs is tested (simulated replies) and passed for a real aborted run in the sandbox; awaiting a full real run. |
+| Risk vetoes are enforced | **Not yet met on real data.** Enforced in code and by database checks, tested against the real Postgres with simulated replies; awaiting a real vetoed proposal. |
+| All other criteria | Phase 5 and later |
+
+---
+
+## Phase 4: Debate and consensus (started 2026-12-03)
+
+### Implemented
+
+- **LangGraph workflow** (`app/agents/graph.py`, `langgraph==1.2.22`): prepare → analyse → Risk Officer → Strategist → debate rounds → reassessment → weighted vote → Claude → decision. Each node stores its output before the next starts. See docs/ARCHITECTURE.md 8c.
+- **Debate** (`app/agents/debate.py`): held when the Strategist names a disagreement or the team is split. Round 1: the analysts in the disagreement and the Risk Officer; later rounds: whoever was challenged. Every message names its target, its stance and at least one real evidence id. Bounded by `DEBATE_MAX_ROUNDS` (2), `DEBATE_TOKEN_BUDGET` (80,000) and the run's time budget.
+- **Reassessment:** each specialist in the debate maintains, revises or withdraws. Revisions are new rows (`stage = revised`); originals are never changed.
+- **Weighted voting** (`app/consensus/voting.py`): accuracy, calibration, evidence, freshness and timeframe weights; a fact cited by several analysts counts once in total. Accuracy and calibration use a neutral prior until Phase 7 records outcomes.
+- **Decision** (`app/consensus/decision.py`): Claude's direction, graded by the vote (STRONG BUY to STRONG SELL, NEUTRAL / WAIT, NO TRADE). NO TRADE whenever a gate fires (data quality, too few votes, too much disagreement, critical news during the run, data stale at decision time) or the vote strongly opposes Claude.
+- **Risk veto:** a BUY/SELL proposal is refused for poor reward:risk on that side, an event blackout, extreme volatility, or the Risk Officer rating it unacceptable. Vetoed means NO TRADE; database checks stop a vetoed or incomplete proposal from being stored as approved.
+- **Storage:** `debate_messages`, `votes` and `consensus_reports` (migration 0006), all append-only. Each consensus stores every input, and `GET /api/v1/consensus/verify/{id}` recomputes it.
+- **API:** `/consensus/XAUUSD/latest`, `/consensus/XAUUSD/history` (marks changes), `/consensus/verify/{id}`.
+- **Pages:** Debate Room (conversation by round with the cited facts, positions before and after, reassessment reasons, final vote) and Consensus Centre (decision, vote shares, weights per analyst, trade plan, risk assessment, reasoning steps, history, reproducibility check).
+
+### Tested (sandbox)
+
+| Test | Result |
+|---|---|
+| Consensus maths, pure (26): all bullish, all bearish, evenly divided, shared evidence counted once, estimates / stale inputs / timeframe weights, withdrawn analysts, neutral accuracy prior, Claude against the vote, Claude NEUTRAL / NO_TRADE, Claude unavailable, every veto rule, short-side reward:risk, no opportunity, each no-trade gate, everyone withdrawn, reproducible after a JSON round trip, grade thresholds | **Pass** |
+| Workflow against the real Postgres with **simulated** model replies (13): split team debates (2 rounds, evidence-cited messages, right speakers), reassessment stored beside the originals, votes use revisions, a revision and a withdrawal change the vote, no debate without disagreement, max rounds and token budget stop the debate, risk veto enforced (and refused by the database when forced), an approved proposal when the rules pass, Risk Officer veto, critical news during the run, data stale at decision time, models and Claude unreachable mid-run, rejected snapshot, append-only tables, tampered inputs detected | **Pass** |
+| Whole backend suite in the stack | **236 passed** (35 skipped: live and environment-gated tests) |
+| Real stack: a run requested through the API ran on the Celery worker through LangGraph, aborted correctly (the sandbox has no gold data), stored a NO_TRADE consensus with its reasons, and `/consensus/verify` reported it identical | **Pass** |
+| Browser tests, including the Debate Room and Consensus Centre against the real stack, and a stored debate and vetoed decision rendered with mocked API data | **18 passed** |
+
+### Not yet verified: please read
+
+- **No real model has debated yet.** The live test now runs the whole workflow on your real data and prints the debate and the decision:
+  `docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s`
+  It skips Claude, so its decision comes from the weighted vote. The next scheduled run includes Claude.
+- **Cost per run** rises with the debate: about 9 + up to 16 debate + up to 7 reassessment calls. On `gpt-5-mini` I estimate $0.05-0.10 per run plus Claude's call (about $0.10); the live run will show the real figure.
+- **Debate quality** is unknown: validation guarantees real evidence ids and the right structure, not good arguments.
+- **Analyst accuracy and calibration** have no outcomes yet (Phase 7), so those weights are equal for everyone.
+
+### Deviations from the design doc
+
+- Claude decides the direction and the weighted vote grades and cross-checks it (decided earlier at your request); the spec's step 8 has the vote alone decide.
+- The Risk Officer and the Strategist do not vote: the Risk Officer has the veto, the Strategist coordinates.
+- A crashed run is not resumed from its last node; it is marked interrupted and the next run starts fresh.
 
 ---
 

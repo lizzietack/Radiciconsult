@@ -16,6 +16,7 @@ dependencies = [
   "httpx==0.28.1",
   "anthropic==2.16.0",
   "pyyaml==6.0.4",
+  "langgraph==1.2.22",
 ]
 
 [project.optional-dependencies]

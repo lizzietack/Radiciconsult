@@ -48,7 +48,7 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title="AI Trading Intelligence HQ", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="AI Trading Intelligence HQ", version="0.5.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

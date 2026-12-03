@@ -11,7 +11,9 @@ RUN --mount=type=secret,id=extra_ca,required=false \
     mkdir app && touch app/__init__.py && pip install -c requirements.lock ".[dev]"
 COPY . .
 # Defensive: strip CRLF in case the repo was checked out on Windows without .gitattributes applied.
-RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod 755 /app/docker-entrypoint.sh \
+RUN --mount=type=secret,id=extra_ca,required=false \
+    if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
+    sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod 755 /app/docker-entrypoint.sh \
     && pip install --no-deps . && chown -R app:app /app
 USER app
 EXPOSE 8000

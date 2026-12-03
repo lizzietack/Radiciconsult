@@ -1,10 +1,12 @@
-"""The Phase 3 exit test: every analyst role returns a valid report from a REAL local model, on the real
+"""The Phase 3 and 4 exit test: every analyst role returns a valid report from a REAL model (local or
+cloud, as assigned), then the team debates and the consensus is computed reproducibly, on the real
 stored XAUUSD data. Opt-in (it takes several minutes and needs Ollama with the model installed):
 
     docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s
 
-It does not call Claude (the judge is skipped), so it costs nothing. The run it creates is a real run and
-appears on the AI Analyst Team page.
+It does not call Claude (the judge is skipped). With local models it costs nothing; with a cloud model
+(for example ANALYST_MODEL=openai) it is billed to that key, typically a few cents. The run it creates is
+a real run and appears on the AI Analyst Team, Debate Room and Consensus Centre pages.
 """
 
 import os
@@ -74,3 +76,34 @@ def test_usage_recorded(run):
     u = run["usage"]
     print(f"\nusage: {u}")
     assert u["calls"] >= 9 and u["tokens_out"] > 0
+
+
+def test_debate_and_consensus(run):
+    """Phase 4 on real models: the debate (when the team disagrees), reassessment, and a reproducible
+    decision. Claude is not called here, so the decision comes from the weighted vote."""
+    d, c = run["debate"], run["consensus"]
+    print(
+        f"\ndebate: held={d.get('held')} ({d.get('reason')}); rounds {d.get('rounds')}; stopped: {d.get('stopped_because')}"
+    )
+    for m in run["debate_messages"]:
+        print(
+            f"  [r{m['round']}] {m['speaker_role']} -> {m['target_role']} ({m['stance']}): {m['claim'][:200]} {m['evidence_ids']}"
+        )
+    for r in run["revised"]:
+        print(
+            f"  reassessed {r['role']}: {r['extra'].get('decision')} -> {r['bias']}: {r['extra'].get('change_reason', '')[:200]}"
+        )
+    print(
+        f"consensus: {c['decision']} (vote {c['vote_decision']}, score {c['weighted_score']}, disagreement {c['disagreement']})"
+    )
+    print(f"  reasons: {c['no_trade_reasons'] + c['veto_reasons']}")
+    if d.get("held"):
+        assert run["debate_messages"], [t for t in d["turns"] if not t["ok"]]
+        assert all(m["evidence_ids"] for m in run["debate_messages"])
+    assert c and len(c["votes"]) == 7
+    with session_scope() as db:
+        from app.models import ConsensusReportRow
+
+        row = db.get(ConsensusReportRow, c["id"])
+        check = team.verify_consensus(db, row)
+    assert check["reproducible"], check["differences"]

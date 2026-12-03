@@ -1,4 +1,11 @@
-from app.models.analysis import AnalysisRunRow, AnalystReportRow, ModelUsageRow
+from app.models.analysis import (
+    AnalysisRunRow,
+    AnalystReportRow,
+    ConsensusReportRow,
+    DebateMessageRow,
+    ModelUsageRow,
+    VoteRow,
+)
 from app.models.market import (
     CandleRow,
     EconomicEventRow,
@@ -16,6 +23,8 @@ __all__ = [
     "AnalystReportRow",
     "AppSetting",
     "CandleRow",
+    "ConsensusReportRow",
+    "DebateMessageRow",
     "EconomicEventRow",
     "InstrumentRow",
     "JudgeVerdictRow",
@@ -25,4 +34,5 @@ __all__ = [
     "NewsItemRow",
     "QuoteRow",
     "SystemEvent",
+    "VoteRow",
 ]

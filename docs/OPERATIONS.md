@@ -77,7 +77,7 @@ docker compose down -v           # DESTROYS database and redis volumes
   Invoke-RestMethod -Method Post -Headers @{'X-API-Key'=$k} http://localhost:8000/api/v1/analysis/XAUUSD
   ```
 
-- **Check that the real model works (the Phase 3 exit test).** This runs the nine roles on your real data without calling Claude:
+- **Check that the real models work (the Phase 3 and 4 exit test).** This runs the nine roles, the debate and the consensus on your real data without calling Claude:
 
   ```bash
   docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s
@@ -100,6 +100,24 @@ docker compose down -v           # DESTROYS database and redis volumes
   - If runs hit `ANALYSIS_MAX_MINUTES` (90), raise it, raise `ANALYSIS_INTERVAL_MINUTES`, or use a smaller model.
   - `LLM_LOCAL_TIMEOUT_SECONDS` (600) limits one generation.
 - **Usage:** `GET /api/v1/llm/usage?hours=24`, or the Model Management page. Every call is recorded, including failures and Claude's verdicts.
+
+## Debate and consensus
+
+- **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →
+  reassessment → weighted vote → Claude's verdict → no-trade rules and risk review → the decision.
+- **Cost:** a run with a debate makes roughly 9 + 3-8 per round + 2-7 reassessment calls, plus 1 Claude call.
+  On `gpt-5-mini` that is a few cents. `DEBATE_MAX_ROUNDS` and `DEBATE_TOKEN_BUDGET` cap it; `DEBATE_ENABLED=false`
+  turns the debate off (the vote then uses the original reports).
+- **Reading the decision** (Consensus Centre):
+  - **NO TRADE** with "No trade:" reasons: a rule fired whatever the vote (data quality, too few votes,
+    too much disagreement, critical news during the run, stale data at decision time).
+  - **NO TRADE** with "Veto:" reasons: a BUY or SELL was proposed and the risk review refused it
+    (reward:risk, event blackout, extreme volatility, or the Risk Officer rated it unacceptable). The
+    proposal is kept for the record; the database will not store it as approved.
+  - **approved**: a paper-trading opportunity that passed every rule. Phase 6 will trade only these.
+- **Check a decision:** `GET /api/v1/consensus/verify/{id}` recomputes it from the stored inputs and reports any
+  difference. The Consensus Centre runs this check for the latest decision.
+- **History:** `GET /api/v1/consensus/XAUUSD/history` lists recent decisions and marks where the decision changed.
 
 ## Ollama
 
