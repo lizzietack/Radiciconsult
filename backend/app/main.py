@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health, system
+from app.api.routes import health, market, system
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import require_api_key
@@ -18,13 +18,26 @@ async def lifespan(_: FastAPI):
     log.info("startup", extra={"trading_mode": s.trading_mode, "env": s.app_env})
     if not s.api_key.get_secret_value():
         log.warning("API_KEY is not set: all /api/v1 routes will return 503 until configured")
+    missing = [
+        n
+        for n, v in (
+            ("OANDA_API_TOKEN", s.oanda_api_token),
+            ("FRED_API_KEY", s.fred_api_key),
+            ("FINNHUB_API_KEY", s.finnhub_api_key),
+        )
+        if not v.get_secret_value()
+    ]
+    if missing:
+        log.warning(
+            "data providers not configured; their data will be unavailable", extra={"missing": missing}
+        )
     yield
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title="AI Trading Intelligence HQ", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AI Trading Intelligence HQ", version="0.2.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -33,6 +46,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(system.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
+    app.include_router(market.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
     return app
 
 

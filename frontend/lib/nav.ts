@@ -3,7 +3,7 @@ export type NavItem = { href: string; label: string; phase: number; description:
 /** Navigation for all 12 sections. `phase` is the phase that delivers the section's real content. */
 export const NAV: NavItem[] = [
   { href: "/", label: "Overview", phase: 1, description: "System status and market summary" },
-  { href: "/gold", label: "Gold Intelligence", phase: 5, description: "XAUUSD charts, levels and AI overlays" },
+  { href: "/gold", label: "Gold Intelligence", phase: 2, description: "XAUUSD charts, levels and AI overlays" },
   { href: "/markets", label: "Live Markets", phase: 2, description: "Forex, crypto and intermarket prices" },
   { href: "/analysts", label: "AI Analyst Team", phase: 3, description: "Nine analyst roles, bias and accuracy" },
   { href: "/debate", label: "Debate Room", phase: 4, description: "Structured debate transcripts" },

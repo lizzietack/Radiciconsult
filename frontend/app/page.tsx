@@ -2,6 +2,10 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { Panel, Row, Status, Unavailable } from "@/components/ui";
 import { backendGet } from "@/lib/backend";
 import { fmtClock, fmtTime } from "@/lib/time";
+import { ProviderStatusList } from "@/components/ProviderStatus";
+import type { EconEvent, ProviderStatus, Quote } from "@/lib/types";
+
+type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +22,14 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
     backendGet<Workers>("/api/v1/system/workers"),
+    backendGet<GoldSummary>("/api/v1/market/summary/XAUUSD"),
+    backendGet<Record<string, ProviderStatus>>("/api/v1/providers"),
+    backendGet<EconEvent[]>("/api/v1/calendar?days_back=0&days_ahead=2&min_importance=high"),
   ]);
 
   return (
@@ -30,7 +37,7 @@ export default async function Overview() {
       <AutoRefresh seconds={15} />
       <div>
         <h1 className="text-lg font-semibold">Overview</h1>
-        <p className="text-sm text-slate-400">Foundation status. Market panels populate once Phase 2 data providers are configured.</p>
+        <p className="text-sm text-slate-400">Platform, data-provider and market status. Market panels fill in once provider keys are set in .env.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -99,9 +106,43 @@ export default async function Overview() {
           )}
         </Panel>
 
-        <Panel title="XAUUSD"><Unavailable what="Gold pricing (Phase 2 provider)" /></Panel>
+        <Panel title="XAUUSD" testId="panel-xau">
+          {gold.ok && gold.data.quote ? (
+            <>
+              <div className="font-mono text-2xl text-white">{gold.data.quote.mid.toFixed(2)}</div>
+              {gold.data.daily && (
+                <div className={`font-mono text-xs ${gold.data.daily.change >= 0 ? "text-bull" : "text-bear"}`}>
+                  {gold.data.daily.change >= 0 ? "+" : ""}{gold.data.daily.change.toFixed(2)} ({gold.data.daily.change_pct.toFixed(2)}%) today
+                </div>
+              )}
+              <Row k="spread" v={gold.data.quote.spread.toFixed(2)} />
+              <Row k="as of" v={fmtTime(gold.data.quote.ts)} />
+              <Row k="source" v={gold.data.quote.provider} />
+            </>
+          ) : (
+            <Unavailable what="Gold pricing (configure OANDA_API_TOKEN)" />
+          )}
+        </Panel>
+        <Panel title="Data providers" testId="panel-providers">
+          {providers.ok ? <ProviderStatusList providers={providers.data} /> : <Status ok={false} label={`Unavailable (${providers.error})`} />}
+        </Panel>
         <Panel title="Latest AI consensus"><Unavailable what="Consensus (Phase 4)" /></Panel>
-        <Panel title="Upcoming high-impact events"><Unavailable what="Economic calendar (Phase 2)" /></Panel>
+        <Panel title="Upcoming high-impact events (48h)" testId="panel-events">
+          {events.ok && events.data.length ? (
+            <ul className="space-y-1.5">
+              {events.data.slice(0, 6).map((e) => (
+                <li key={e.id} className="text-xs">
+                  <span className="font-mono text-slate-400">{e.time_known ? fmtTime(e.scheduled_at) : `${e.scheduled_at.slice(0, 10)} (time TBC)`}</span>
+                  <div>{e.country} · {e.event}</div>
+                </li>
+              ))}
+            </ul>
+          ) : events.ok ? (
+            <p className="text-slate-500">None stored for the next 48 hours.</p>
+          ) : (
+            <Status ok={false} label={`Unavailable (${events.error})`} />
+          )}
+        </Panel>
         <Panel title="Active paper positions"><Unavailable what="Paper trading (Phase 6)" /></Panel>
       </div>
     </div>

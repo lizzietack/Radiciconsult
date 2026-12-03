@@ -28,7 +28,7 @@ def info(settings: SettingsDep) -> dict:
         "cloud_llm_enabled": settings.cloud_llm_enabled,
         "display_timezone": settings.display_timezone,
         "server_time_utc": datetime.now(UTC).isoformat(),
-        "phase": 1,
+        "phase": 2,
     }
 
 

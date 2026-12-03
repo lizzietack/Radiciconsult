@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 
 from sqlalchemy import create_engine, text
@@ -31,3 +32,9 @@ def check_database() -> dict:
         ).scalar_one_or_none()
         rev = c.execute(text("select version_num from alembic_version")).scalar_one_or_none()
     return {"postgres": version.split(" on ")[0], "timescaledb": ts, "migration": rev}
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    with _factory()() as s:
+        yield s

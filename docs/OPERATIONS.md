@@ -1,17 +1,34 @@
 # Operations
 
+Every script exists in two versions: `scripts/*.sh` for macOS and Linux, and `scripts\*.ps1` for Windows PowerShell 5.1 or 7. On Windows, run a script with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\<name>.ps1
+```
+
 ## Start / stop
 
+macOS / Linux:
 ```bash
 ./scripts/start.sh
 ```
+Windows:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start.ps1
+```
+
+The commands below are the same on every OS:
 
 ```bash
 docker compose ps
 ```
 
 ```bash
-docker compose logs -f backend agent-orchestrator
+docker compose logs -f backend market-data-worker news-worker
+```
+
+```bash
+docker compose up -d             # apply .env changes (e.g. after adding provider keys)
 ```
 
 ```bash
@@ -22,46 +39,86 @@ docker compose down              # keeps data volumes
 docker compose down -v           # DESTROYS database and redis volumes
 ```
 
+## Data providers
+
+- Status is shown on the dashboard Overview under **Data providers**, and is also available at `GET /api/v1/providers`. Possible states:
+  - `not_configured`: no key in `.env`
+  - `auth_error`: wrong key
+  - `access_denied`: the endpoint isn't in your plan
+  - `rate_limited`
+  - `unavailable`: network failure or a provider 5xx error
+  - `bad_response`
+  - `ok`
+- To sync on demand, send `POST /api/v1/sync/{quotes|candles|macro|news|calendar}` with the `X-API-Key` header.
+- On first run the candle sync backfills 1,000 bars per timeframe and instrument, then fetches only new bars.
+- Run `DATA_SYNC_ENABLED=false` to stop scheduled syncing.
+- Validation:
+  - Bars that fail validation, such as inconsistent OHLC values, misaligned timestamps or future timestamps, are kept with `validation_status=rejected` so they can be audited, but are never served to analysis.
+  - Gaps, spikes and stale feeds are flagged as warnings.
+  - The trading-session model treats weekend closures and the daily metals break as expected gaps. **Market holidays are not modelled.** A holiday appears as a `missing_bars` warning, never as silently invented data.
+
 ## Ollama
 
-Ollama runs natively on macOS, outside Docker. Containers reach it at `http://host.docker.internal:11434`.
+Ollama runs natively on the host, outside Docker, on every OS. Containers reach it at `http://host.docker.internal:11434`, which Docker Desktop provides on macOS and Windows; Compose adds it on Linux.
 
 ```bash
-./scripts/check_ollama.sh        # checks from the host and from inside the backend container
+./scripts/check_ollama.sh
 ```
 
-Memory guidance for 24 GB of unified memory:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\check_ollama.ps1
+```
 
-- Docker Desktop's VM memory and Ollama's model memory come from the same pool. Give Docker about 6 GB; the stack uses well under 2 GB at idle.
-- Keep `AGENT_CONCURRENCY=1` so only one local model runs inference at a time. An 8B Q4 model needs about 5 GB, and a 14B Q4 model about 9 GB. Running two 14B models at once will cause memory pressure.
-- In Phase 3 the router will set `keep_alive` per request, so idle models unload.
+Both scripts check from the host and from inside the backend container.
+
+### Memory and GPU sizing
+
+| Machine | Guidance |
+|---|---|
+| Apple Silicon, 24 GB unified memory | Docker Desktop VM and models share one pool. Give Docker ~6 GB. 8B Q4 models (~5 GB) are comfortable; one 14B Q4 (~9 GB) at a time is the ceiling. |
+| Windows/Linux with NVIDIA GPU | Ollama uses the GPU automatically. Model size is limited by VRAM (8 GB VRAM ≈ 8B Q4; 12–16 GB ≈ 14B Q4). |
+| Windows with WSL 2, no GPU | CPU inference is slow. Cap WSL memory in `%UserProfile%\.wslconfig` (e.g. `memory=6GB`) so Ollama keeps the rest. Prefer 3–8B models. |
+
+Keep `AGENT_CONCURRENCY=1` unless you have spare memory for two models at once. The stack itself uses about 1.5 GB at idle.
 
 If the backend reports Ollama as unreachable:
 
-1. Run `ollama serve`, or start the Ollama app.
-2. Run `curl localhost:11434/api/version` on the host.
-3. Make sure no firewall blocks the Docker VM from reaching the host.
+1. Check that Ollama is running: run `ollama serve`, or start the Ollama app.
+2. On the host, run `curl localhost:11434/api/version`. In PowerShell, use `Invoke-RestMethod http://localhost:11434/api/version`.
+3. Windows only: allow port 11434 through Windows Defender Firewall for private networks.
 
 ## Backups
 
+macOS / Linux:
 ```bash
-./scripts/backup.sh                                   # writes ./backups/hq_<UTC timestamp>.dump, keeps the newest 14
+./scripts/backup.sh
+```
+```bash
+./scripts/restore.sh backups/hq_20261203T092447Z.dump
 ```
 
-```bash
-./scripts/restore.sh backups/hq_20261203T092447Z.dump # interactive confirmation; stops app services while restoring
+Windows:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1
+```
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 backups\hq_20261203T092447Z.dump
 ```
 
-`pg_dump` prints warnings about circular foreign keys on TimescaleDB catalog tables. These are expected. The restore script wraps `pg_restore` in `timescaledb_pre_restore()` / `timescaledb_post_restore()`, as TimescaleDB requires.
+How backup and restore work:
 
-For scheduled backups, add a `cron` or `launchd` entry on the Mac that runs `scripts/backup.sh` every day. Copy `./backups` somewhere off the machine.
+- Backups are written to `./backups` as PostgreSQL custom-format dumps. The newest 14 are kept.
+- `pg_dump` prints warnings about circular foreign keys on TimescaleDB catalog tables. These are expected.
+- Restore asks for confirmation and stops the app services while it runs. It wraps `pg_restore` in `timescaledb_pre_restore()` / `timescaledb_post_restore()`, as TimescaleDB requires.
+- Schedule daily backups with `cron` or `launchd` on macOS/Linux, or Task Scheduler on Windows. Copy `./backups` to another machine.
 
 ## Security notes
 
-- All published ports bind to `127.0.0.1` only.
-- Every `/api/v1` route needs the `X-API-Key` header. If `API_KEY` is unset, the API fails closed and returns 503.
-- The frontend reads `BACKEND_API_KEY` from server-side environment variables only. An E2E test checks that the key never appears in HTML or JS sent to the browser.
-- To rotate the key, edit `API_KEY` in `.env`, then run `docker compose up -d` to recreate the containers.
+- Published ports bind to `127.0.0.1` only.
+- Every `/api/v1` route needs `X-API-Key`. If `API_KEY` is unset, the API fails closed and returns 503.
+- The browser talks only to the frontend's read-only proxy (`/api/hq/...`). The proxy accepts GET only and forwards only an allowlist of read paths.
+- Provider keys are used only inside backend containers.
+- News text is treated as untrusted. Markup and control characters are stripped, and the text is never used as instructions.
 
 ## Building behind a TLS-intercepting proxy
 

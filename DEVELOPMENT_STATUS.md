@@ -4,16 +4,130 @@ Last updated: 2026-12-03 (UTC)
 
 | Phase | Status |
 |---|---|
-| 1 Foundation | **Done.** Tested in a Linux Docker sandbox; still needs a check on the target Mac |
-| 2 Market intelligence | Not started |
+| 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
+| 2 Market intelligence | **Built and tested, apart from real-data verification.** Every adapter, validation rule, storage path and page is built and tested. Fetching real data still needs your API keys; see "Limitations" below. |
 | 3 AI analyst team | Not started |
 | 4 Debate & consensus | Not started |
-| 5 Gold dashboard | Not started |
+| 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
-| 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups |
+| 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
-**No acceptance criterion from spec §18 has been met yet**, except "no real-money execution is possible", which holds trivially because no execution code exists. Every other criterion depends on Phase 2 or later.
+**Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
+
+**Acceptance criteria (spec §18), current state:**
+
+| Criterion | State |
+|---|---|
+| Starts through Docker Compose | Met in the sandbox (Linux). Not yet run on macOS or Windows. |
+| Connects to Ollama | Connection only, tested against the Ollama container image. No inference has run. |
+| Connects to at least one real XAUUSD provider | **Not yet met.** The OANDA adapter is built and its host is reachable, and the live tests confirm OANDA rejects an invalid token. No real candles have been fetched, because no token was available in this session. |
+| Retrieves verifiable financial news | **Not yet met**, for the same reason. The Finnhub adapter is built and the host is reachable. |
+| No real-money execution possible | Met: no execution code exists, and a test blocks order, trade and position endpoints in the OANDA adapter. |
+| All other criteria | Phase 3 and later |
+
+---
+
+## Phase 2: Market intelligence
+
+### Implemented
+
+- **Provider adapters.** All are asynchronous, use GET only, and map each failure to a typed error: `auth_error`, `access_denied`, `rate_limited`, `unavailable`, `bad_response`, `not_configured`.
+  - **OANDA v20** (read-only):
+    - XAUUSD, XAGUSD and six major FX pairs.
+    - Candles for M5, M15, M30, H1, H4, D1 and W1, with mid OHLC plus bid/ask closes. Daily and weekly bars are aligned to UTC (weeks start Monday).
+    - Bid/ask quotes, with the account ID discovered automatically.
+    - Each response is checked to be for the instrument and timeframe that was requested.
+    - Volume is labelled as tick volume.
+  - **FRED:**
+    - 10 macro series: yields, real yield, breakeven inflation, Fed Funds, CPI, PCE, payrolls, unemployment, and the Broad Dollar Index. The dollar index is labelled as a DXY **proxy**.
+    - A free calendar of US release *dates* for CPI, NFP, GDP and PCE. FRED gives no release times, so they show as "time TBC".
+  - **Finnhub:**
+    - News in the general and forex categories. Items without a source URL or timestamp are dropped. Markup and control characters are stripped, because news text is untrusted.
+    - The economic calendar. Finnhub may restrict this to paid plans; if access is refused, that is shown as `access_denied` and the FRED calendar remains in use.
+- **Validation:** `app/data/validation.py` contains pure functions that check:
+  - OHLC consistency, positive prices and crossed spreads.
+  - Missing values, future timestamps and misaligned timestamps.
+  - Duplicate timestamps.
+  - Gaps, judged against a trading-session model: weekend closures and the daily metals break are expected gaps.
+  - Suspicious spikes, which are flagged and never auto-deleted.
+  - Freshness, taking market closures into account: a series is "fresh", "stale", "missing" or "market closed".
+  - Quote staleness.
+  - Instrument identity.
+  - Discrepancies between providers (`compare_providers`). This check is built, but there is only one price provider so far.
+- **Storage:** migration `0002` adds:
+  - `instruments` (seeded).
+  - `candles` and `quotes` as TimescaleDB hypertables.
+  - `macro_observations`, `news_items` and `economic_events`.
+  - `market_snapshots`, which is append-only and enforced by a trigger.
+
+  How records are kept:
+  - Each record stores its provider, retrieval time and validation status.
+  - Complete candles are never overwritten. Incomplete bars are updated when they complete.
+  - Rejected bars are kept for audit but never served.
+  - News is de-duplicated by normalised headline.
+  - Calendar entries are updated when actual figures are released.
+- **Market snapshot builder:** implements workflow steps 1–2. It assembles every timeframe, the latest quote, macro data, high-impact events in the next 48 h and relevant news into one immutable snapshot with a `data_quality` report. Its status is set to **rejected** when required inputs are missing or stale while the market is open, so analysis will refuse to run on bad data.
+- **Scheduling:** Celery beat runs:
+  - quotes every 15 s;
+  - M5/M15 candles every 60 s, M30/H1 every 5 min, H4/D1/W1 every 15 min;
+  - news every 5 min;
+  - the calendar hourly;
+  - macro data every 6 h.
+
+  On first run each series backfills 1,000 bars, then only new bars are fetched. Provider health is kept in Redis.
+- **API:** `/api/v1/market/{instruments,timeframes,quotes,macro}`, `/market/candles/{sym}`, `/market/summary/{sym}`, `/market/snapshots/{sym}` (POST) and `/latest`, `/news`, `/calendar`, `/providers`, and `POST /sync/{job}`.
+- **Frontend:**
+  - A read-only server-side proxy (`/api/hq/*`) that accepts GET only, forwards an allowlist of paths, and keeps the API key on the server.
+  - Gold Intelligence: candlestick chart with all 7 timeframes, a freshness and validation readout, live price, daily change, intermarket panel and upcoming high-impact events.
+  - Live Markets, News Intelligence (topic filter, source links, publication times) and Economic Calendar (importance filter).
+  - The Overview gains an XAUUSD panel, a data-provider status panel and an upcoming-events panel.
+  - When there is no data, each page says which key to configure. Nothing is ever simulated.
+- **Windows support:**
+  - PowerShell versions of every script: `start.ps1`, `check_ollama.ps1`, `backup.ps1`, `restore.ps1`.
+  - `.gitattributes` keeps LF line endings for shell, Python and Docker files.
+  - The backend Dockerfile strips CRLF from the entrypoint in case a checkout converted it anyway.
+  - Documentation now covers all three operating systems, including memory and GPU sizing.
+
+### Tested
+
+| Test | Result |
+|---|---|
+| Unit tests: adapter parsing and error mapping, timeframe and instrument mapping, "no trading endpoints" guard, validation rules (OHLC, future and misaligned timestamps, duplicates, gaps open vs. weekend, spikes, freshness, quotes, provider discrepancy, news), market hours including the summer-time shift, news de-dupe and topics. 69 tests. | **Pass** |
+| Integration tests against the running Postgres/Timescale stack: idempotent upserts, complete bars immutable, incomplete bars updated, rejected bars flagged, syndicated news de-duped, calendar actuals updated, snapshot **rejected when no data**, **accepted with fresh data**, **rejected when data goes stale**, snapshots append-only, hypertables present, API endpoints and input validation (404/422). Each test is rolled back afterwards, so no test data is left behind. | **Pass** |
+| Pipeline wiring test (sync job → adapter → validation → database → API), using **simulated** provider responses: data stored and served; a provider outage is recorded and produces **no** data; missing keys are reported. | **Pass** (tests our plumbing only, not the providers) |
+| **Live provider tests against the real hosts** (`api-fxpractice.oanda.com`, `api.stlouisfed.org`, `finnhub.io`): connectivity, and each provider's real rejection of an invalid key mapped to the right error type. | **3 pass** |
+| Live tests that need real data (OANDA candles for all 7 timeframes + a quote, FRED 10Y yield + release calendar, Finnhub news + calendar): 11 tests | **Not run.** No keys in this session. |
+| Playwright E2E against the real stack: provider panel, 7 timeframes, honest empty states, proxy allowlist (404 for non-allowlisted paths, 405 for POST), API key absent from proxy responses; plus a chart **rendering** test with API responses mocked in the browser. 11 tests in total. | **Pass** |
+| PowerShell scripts run under PowerShell 7.4 (in a container, against the real stack): `check_ollama.ps1`; `backup.ps1` then `restore.ps1` with row count, migration and seed data preserved; `start.ps1` first run generates a 64-character API key and a 48-character DB password, writing `.env` with LF line endings and no BOM | **Pass** |
+| Backend image built from a checkout whose files were all converted to CRLF: builds and migrates | **Pass** |
+| `docker compose up`: all 9 services healthy; lint/format, `tsc`, `next build`; `npm audit` 0 vulnerabilities | **Pass** |
+
+### Failed or fixed during the phase
+
+- **News de-duplication counted duplicates as new inserts.** With SQLAlchemy 2.1, an ORM `INSERT … ON CONFLICT DO NOTHING` reports the client-side id even when nothing was inserted, and `rowcount` is -1. The integration test caught it. Fixed by executing on the Core connection with a literal `RETURNING`.
+- **Old quotes were stored as permanently "rejected".** Ingest marked a stale quote as rejected, so the snapshot reported "missing" instead of "stale". Staleness depends on when data is read, so it is now evaluated by readers such as the snapshot builder, not stored with the record.
+- **The beat schedule silently ignored new jobs** because of how Celery applies configuration. Fixed by building the whole schedule up front.
+- **Missing keys flooded the logs** with a warning every 15 s. They are now logged at debug level, and the dashboard shows the state.
+
+### Limitations: please read
+
+- **No real market data has been fetched yet.** This session could not store credentials. Once your keys are in `.env`, verify with:
+  ```bash
+  docker compose exec -e LIVE_PROVIDER_TESTS=1 backend pytest tests/live -v
+  ```
+  Then check the Data providers panel on the Overview. Until those tests pass on your machine, the acceptance criteria for real data remain unmet.
+- **OANDA availability of XAU_USD depends on your account's region.** If it isn't offered, the candle sync for XAUUSD reports `bad_response` and the gold pages stay empty.
+- **The Finnhub economic calendar may need a paid plan.** Without it, the calendar shows only FRED's US release *dates*, with no times, forecasts or other countries.
+- **FRED's dollar index is the Fed's Broad Dollar Index, not ICE DXY.** Yields are daily, not intraday.
+- **Market holidays are not modelled.** On a holiday, missing bars appear as warnings.
+- **Polling only, no streaming.** Quote latency is up to about 15 s.
+- **Windows support was verified indirectly:** PowerShell 7 in a Linux container, and a CRLF build test. It has not been run on Windows itself, and Windows PowerShell 5.1 was not tested, although the scripts avoid 7-only syntax.
+
+### Remaining
+
+- You need to put real keys in `.env` and run the live test suite.
+- Phase 3: the nine analyst roles, model registry and router, and structured reports.
 
 ---
 

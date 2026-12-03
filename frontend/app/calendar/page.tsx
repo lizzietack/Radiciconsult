@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { CalendarView } from "@/components/CalendarView";
 
 export default function Page() {
-  return <PlannedSection href="/calendar" />;
+  return <CalendarView />;
 }

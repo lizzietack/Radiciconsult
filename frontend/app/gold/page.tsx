@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { GoldView } from "@/components/GoldView";
 
 export default function Page() {
-  return <PlannedSection href="/gold" />;
+  return <GoldView />;
 }

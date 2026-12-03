@@ -1,0 +1,99 @@
+"use client";
+import { useState } from "react";
+import { CandleChart } from "@/components/CandleChart";
+import { Panel, Row, Status } from "@/components/ui";
+import type { CandleSeries, EconEvent, Macro, Quote } from "@/lib/types";
+import { fmtTime } from "@/lib/time";
+import { useApi } from "@/lib/useApi";
+
+const TFS = ["M5", "M15", "M30", "H1", "H4", "D1", "W1"] as const;
+const MACRO_KEYS = ["DTWEXBGS", "DGS10", "DFII10", "T10YIE", "DFF"];
+
+type Summary = { quote: Quote | null; daily: { prev_close: number; change: number; change_pct: number; day_high: number; day_low: number } | null };
+
+export function GoldView() {
+  const [tf, setTf] = useState<(typeof TFS)[number]>("H1");
+  const candles = useApi<CandleSeries>(`market/candles/XAUUSD?timeframe=${tf}&limit=500`, 30_000);
+  const summary = useApi<Summary>("market/summary/XAUUSD", 15_000);
+  const macro = useApi<Macro[]>("market/macro", 300_000);
+  const events = useApi<EconEvent[]>("calendar?days_back=0&days_ahead=7&min_importance=high", 300_000);
+  const q = summary.data?.quote;
+  const d = summary.data?.daily;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold">Gold Intelligence · XAUUSD</h1>
+          <p className="text-sm text-slate-400">Source: OANDA (indicative OTC prices, tick volume). Times in UTC = Africa/Accra.</p>
+        </div>
+        <div data-testid="price-header" className="text-right font-mono">
+          {q ? (
+            <>
+              <div className="text-2xl text-white">{q.mid.toFixed(2)}</div>
+              <div className="text-xs text-slate-400">bid {q.bid.toFixed(2)} · ask {q.ask.toFixed(2)} · spread {q.spread.toFixed(2)}</div>
+              {d && <div className={`text-xs ${d.change >= 0 ? "text-bull" : "text-bear"}`}>{d.change >= 0 ? "+" : ""}{d.change.toFixed(2)} ({d.change_pct.toFixed(2)}%) today</div>}
+              <div className="text-xs text-slate-500">as of {fmtTime(q.ts)}</div>
+            </>
+          ) : (
+            <span className="text-sm text-slate-500">{summary.loading ? "loading…" : "No price yet: configure OANDA_API_TOKEN"}</span>
+          )}
+        </div>
+      </div>
+
+      <div role="tablist" aria-label="Timeframe" className="flex gap-1">
+        {TFS.map((t) => (
+          <button key={t} role="tab" aria-selected={tf === t} onClick={() => setTf(t)}
+            className={`rounded px-2.5 py-1 font-mono text-xs ${tf === t ? "bg-gold-500 text-ink-950" : "bg-ink-800 text-slate-300 hover:bg-ink-700"}`}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+        <Panel title={`XAUUSD ${tf}`} testId="panel-chart">
+          {candles.data && candles.data.candles.length > 0 ? (
+            <>
+              <CandleChart series={candles.data} />
+              <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-400">
+                <span>freshness: <b data-testid="freshness">{candles.data.freshness.status}</b></span>
+                <span>validation: <b>{candles.data.validation.status}</b></span>
+                {candles.data.validation.issues.slice(0, 3).map((i, n) => <span key={n} className="text-gold-400">{i.code}</span>)}
+                <span>bars: {candles.data.candles.length}</span>
+              </div>
+            </>
+          ) : (
+            <p data-testid="no-candles" className="text-slate-500">
+              {candles.loading ? "Loading…" : candles.error ? `Unavailable (${candles.error})` : "No validated candles stored for this timeframe yet."}
+            </p>
+          )}
+        </Panel>
+        <div className="space-y-4">
+          <Panel title="Intermarket (FRED, daily)">
+            {macro.data && macro.data.length ? (
+              macro.data.filter((m) => MACRO_KEYS.includes(m.series_id)).map((m) => (
+                <Row key={m.series_id} k={m.name} v={<span title={`as of ${m.date}`}>{m.value.toFixed(2)}{m.unit === "%" ? "%" : ""}{m.change !== null && <span className={m.change >= 0 ? " text-bull" : " text-bear"}> {m.change >= 0 ? "▲" : "▼"}</span>}</span>} />
+              ))
+            ) : <p className="text-slate-500">No macro data: configure FRED_API_KEY.</p>}
+          </Panel>
+          <Panel title="High-impact events (7d)">
+            {events.data && events.data.length ? (
+              <ul className="space-y-1.5">
+                {events.data.slice(0, 8).map((e) => (
+                  <li key={e.id} className="text-xs">
+                    <span className="font-mono text-slate-400">{e.time_known ? fmtTime(e.scheduled_at) : `${e.scheduled_at.slice(0, 10)} (time TBC)`}</span>
+                    <div>{e.country} · {e.event}</div>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-slate-500">No upcoming high-impact events stored.</p>}
+          </Panel>
+          <Panel title="Feed">
+            <Row k="quote age" v={q ? `${q.age_seconds}s` : "—"} />
+            <Row k="tradeable" v={q ? <Status ok={q.tradeable} label={q.tradeable ? "yes" : "no (market closed?)"} /> : "—"} />
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}

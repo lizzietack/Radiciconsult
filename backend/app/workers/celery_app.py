@@ -1,7 +1,7 @@
 """Celery application shared by all worker roles.
 
 Each Compose worker service consumes a single queue so workloads stay isolated:
-  agents  -> agent-orchestrator (concurrency 1: one local LLM job at a time on 24 GB)
+  agents  -> agent-orchestrator (concurrency 1: one local LLM job at a time)
   market  -> market-data-worker
   news    -> news-worker
   paper   -> paper-trading-worker
@@ -18,8 +18,36 @@ celery_app = Celery(
     "hq",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.workers.tasks", "app.workers.signals"],
+    include=["app.workers.tasks", "app.workers.data_tasks", "app.workers.signals"],
 )
+
+
+def _data_schedule() -> dict:
+    from app.data.sync import CANDLE_SCHEDULE
+
+    sched: dict = {
+        "quotes": {"task": "hq.market.sync_quotes", "schedule": 15.0, "options": {"expires": 14}},
+        "macro": {"task": "hq.market.sync_macro", "schedule": 6 * 3600.0},
+        "news": {"task": "hq.news.sync_news", "schedule": 300.0},
+        "calendar": {"task": "hq.news.sync_calendar", "schedule": 3600.0},
+    }
+    for tfs, every in CANDLE_SCHEDULE.items():
+        sched["candles-" + "-".join(tfs)] = {
+            "task": "hq.market.sync_candles",
+            "schedule": every,
+            "args": [list(tfs)],
+            "options": {"expires": every * 0.9},
+        }
+    return sched
+
+
+def build_schedule(data_sync_enabled: bool) -> dict:
+    sched = {f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0} for q in QUEUES}
+    if data_sync_enabled:
+        sched |= _data_schedule()
+    return sched
+
+
 celery_app.conf.update(
     task_default_queue="agents",
     task_routes={
@@ -34,9 +62,5 @@ celery_app.conf.update(
     enable_utc=True,
     result_expires=3600,
     broker_connection_retry_on_startup=True,
-    beat_schedule={
-        # Phase 1: heartbeat only. Real market/news polling schedules are added in Phase 2.
-        f"heartbeat-{q}": {"task": f"hq.{q}.heartbeat", "schedule": 60.0}
-        for q in QUEUES
-    },
+    beat_schedule=build_schedule(settings.data_sync_enabled),
 )

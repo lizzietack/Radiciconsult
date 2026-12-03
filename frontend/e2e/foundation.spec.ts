@@ -28,7 +28,7 @@ test("overview shows live backend health from the real stack", async ({ page }) 
 });
 
 test("unbuilt sections show no fabricated data", async ({ page }) => {
-  for (const path of ["/gold", "/consensus", "/paper"]) {
+  for (const path of ["/consensus", "/paper", "/debate"]) {
     await page.goto(path);
     await expect(page.getByTestId("planned")).toContainText(/Phase \d/);
   }

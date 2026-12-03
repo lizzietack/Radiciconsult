@@ -1,0 +1,85 @@
+"""Market snapshot builder (workflow steps 1-2: collect + validate).
+
+A snapshot is the single, immutable input bundle an analysis run will read. Its `data_quality`
+section states the freshness and validation of every input; status=rejected means no analysis
+may proceed on it (the run must end NO_TRADE).
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.data import instruments, queries
+from app.data.market_hours import is_open
+from app.data.timeframes import TIMEFRAMES
+from app.data.types import ValidationStatus
+from app.models import MarketSnapshotRow
+
+REQUIRED_TFS = ("M15", "H1", "H4", "D1")
+QUOTE_MAX_AGE = timedelta(seconds=90)
+
+
+def build(db: Session, symbol: str) -> MarketSnapshotRow:
+    inst = instruments.get(symbol)
+    now = datetime.now(UTC)
+    market_open = is_open(inst.asset_class, now)
+    quality: dict = {"market_open": market_open, "inputs": {}, "blocking": [], "warnings": []}
+    payload: dict = {"instrument": symbol, "as_of": now.isoformat(), "timeframes": {}}
+
+    for tf in TIMEFRAMES:
+        data = queries.candles(db, symbol, tf, limit=300)
+        fr, val = data["freshness"], data["validation"]
+        quality["inputs"][f"candles_{tf}"] = {
+            "freshness": fr,
+            "validation": val["status"],
+            "issues": val["issues"][:10],
+            "bars": len(data["candles"]),
+        }
+        last = data["candles"][-1] if data["candles"] else None
+        payload["timeframes"][tf] = {
+            "bars": len(data["candles"]),
+            "last": last,
+            "first_ts": data["candles"][0]["ts"] if data["candles"] else None,
+        }
+        if tf in REQUIRED_TFS:
+            if fr["status"] in ("missing", "stale"):
+                quality["blocking"].append(f"candles_{tf}:{fr['status']}")
+            if val["status"] == "rejected":
+                quality["blocking"].append(f"candles_{tf}:invalid")
+        elif fr["status"] in ("missing", "stale"):
+            quality["warnings"].append(f"candles_{tf}:{fr['status']}")
+
+    quote = next((q for q in queries.latest_quotes(db) if q["instrument"] == symbol), None)
+    payload["quote"] = quote
+    if quote is None:
+        quality["blocking"].append("quote:missing")
+    elif quote["age_seconds"] > QUOTE_MAX_AGE.total_seconds():
+        (quality["blocking"] if market_open else quality["warnings"]).append(
+            f"quote:{'stale' if market_open else 'market_closed'}"
+        )
+
+    macro = queries.macro_latest(db)
+    payload["macro"] = macro
+    if not macro:
+        quality["warnings"].append("macro:missing")
+    payload["upcoming_high_impact_events"] = queries.upcoming_high_impact(db, hours=48)
+    payload["recent_news"] = [
+        {k: n[k] for k in ("id", "title", "source", "url", "published_at", "topics")}
+        for n in queries.news(db, limit=25, min_relevance=1)
+    ]
+    if not payload["recent_news"]:
+        quality["warnings"].append("news:none")
+
+    if quality["blocking"]:
+        st = ValidationStatus.REJECTED
+    elif quality["warnings"]:
+        st = ValidationStatus.WARNING
+    else:
+        st = ValidationStatus.VALID
+    row = MarketSnapshotRow(
+        instrument=symbol, payload=payload, data_quality=quality, validation_status=st.value
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row

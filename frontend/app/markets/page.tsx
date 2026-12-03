@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { MarketsView } from "@/components/MarketsView";
 
 export default function Page() {
-  return <PlannedSection href="/markets" />;
+  return <MarketsView />;
 }

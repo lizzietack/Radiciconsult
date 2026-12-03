@@ -22,7 +22,7 @@ def test_ready_reports_db_and_redis():
     assert r.status_code == 200, r.text
     checks = r.json()["checks"]
     assert checks["database"]["ok"] and checks["redis"]["ok"]
-    assert checks["database"]["migration"] == "0001"
+    assert checks["database"]["migration"] == "0002"
 
 
 def test_timescaledb_enabled():
@@ -59,3 +59,28 @@ def test_ollama_endpoint_returns_structured_status():
     assert "reachable" in body and body["base_url"]
     if os.environ.get("EXPECT_OLLAMA") == "1":
         assert body["reachable"], body.get("error")
+
+
+def test_market_api_endpoints_respond():
+    h = {"X-API-Key": KEY}
+    for path in (
+        "/api/v1/market/instruments",
+        "/api/v1/market/quotes",
+        "/api/v1/market/macro",
+        "/api/v1/news?limit=5",
+        "/api/v1/calendar",
+        "/api/v1/providers",
+        "/api/v1/market/candles/XAUUSD?timeframe=H1&limit=10",
+    ):
+        r = httpx.get(f"{BASE}{path}", headers=h, timeout=15)
+        assert r.status_code == 200, (path, r.text)
+    assert httpx.get(f"{BASE}/api/v1/market/candles/NOPE", headers=h).status_code == 404
+    assert httpx.get(f"{BASE}/api/v1/market/candles/XAUUSD?timeframe=M1", headers=h).status_code == 422
+
+
+def test_providers_report_not_configured_without_keys():
+    r = httpx.get(f"{BASE}/api/v1/providers", headers={"X-API-Key": KEY}, timeout=10).json()
+    assert set(r) == {"oanda", "fred", "finnhub"}
+    for p in r.values():
+        if not p["configured"]:
+            assert p["state"] == "not_configured"

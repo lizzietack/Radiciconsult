@@ -32,6 +32,29 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = 5.0
     ollama_default_model: str = "llama3.1:8b"
 
+    # --- Market data / news providers (Phase 2). Credentials stay server-side. ---
+    # OANDA is used for READ-ONLY market data. No order/trade endpoint is ever called.
+    oanda_api_token: SecretStr = Field(default=SecretStr(""))
+    oanda_account_id: str = ""  # optional; discovered from /v3/accounts when empty
+    oanda_environment: Literal["practice", "live"] = "practice"
+    fred_api_key: SecretStr = Field(default=SecretStr(""))
+    finnhub_api_key: SecretStr = Field(default=SecretStr(""))
+    provider_timeout_seconds: float = 15.0
+
+    # Instruments synced from the market data provider (internal symbols).
+    market_instruments: list[str] = [
+        "XAUUSD",
+        "XAGUSD",
+        "EURUSD",
+        "GBPUSD",
+        "USDJPY",
+        "AUDUSD",
+        "USDCHF",
+        "USDCAD",
+    ]
+    # Enables the beat schedules for data sync. Jobs still skip providers without credentials.
+    data_sync_enabled: bool = True
+
     # Cloud LLMs are disabled unless explicitly enabled and approved (Phase 3).
     cloud_llm_enabled: bool = False
 

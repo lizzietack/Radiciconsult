@@ -12,11 +12,12 @@ to start with any other mode.
 
 ## 1. Environment inspection
 
-| Item | Target (user) | Build/test sandbox (this repo's CI/dev container) |
+| Item | Supported targets | Build/test sandbox (this repo's dev container) |
 |---|---|---|
-| OS | macOS, 24 GB unified memory | Linux x86_64, 4 vCPU, 15 GB RAM |
-| Containers | Docker Desktop + Compose | Docker Engine 29 + Compose v5 |
-| Local LLM | Ollama native on macOS, `host.docker.internal:11434` | Native Ollama download is blocked by the sandbox network; the `ollama/ollama` image is used as a stand-in exposed on the host port. Model weights (registry.ollama.ai) are not reachable, so no inference test is possible here. |
+| OS | macOS (Apple Silicon, 24 GB reference machine), Windows 10/11, Linux | Linux x86_64, 4 vCPU, 15 GB RAM |
+| Containers | Docker Desktop (macOS; Windows with WSL 2) or Docker Engine + Compose | Docker Engine 29 + Compose v5 |
+| Local LLM | Ollama native on the host, `host.docker.internal:11434` | Native Ollama download is blocked by the sandbox network; the `ollama/ollama` image is used as a stand-in exposed on the host port. Model weights (registry.ollama.ai) are not reachable, so no inference test is possible here. |
+| Scripts | `scripts/*.sh` (macOS/Linux), `scripts\*.ps1` (Windows) | Both tested; `.ps1` under PowerShell 7.4 in a container |
 | Python | 3.12 in containers | 3.13 host, 3.12 in containers |
 | Node | 22 in containers | 22 |
 
@@ -154,7 +155,7 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 * `system_events` — id, occurred_at, level, source, event_type, message, payload jsonb.
 * `app_settings` — key (pk), value jsonb, updated_at. Non-secret runtime settings.
 
-**Phase 2 — market intelligence**
+**Phase 2 — market intelligence (implemented in migration 0002; also `macro_observations`: series_id, obs_date, provider, value, realtime_start, retrieved_at — FRED data with vintage)**
 * `instruments` — symbol pk (`XAUUSD`, `EURUSD`, `BTCUSD`, `DXY`, `US10Y`…), asset_class, display_name, pip_size, contract_size, quote_ccy.
 * `candles` *(hypertable on ts)* — instrument, timeframe (`M5…W1`), ts, open, high, low, close, volume nullable, provider, retrieved_at, validation_status; unique (instrument, timeframe, ts, provider).
 * `quotes` *(hypertable)* — instrument, ts, bid, ask, mid, provider, retrieved_at.
