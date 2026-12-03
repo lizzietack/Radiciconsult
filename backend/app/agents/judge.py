@@ -79,7 +79,7 @@ How to judge:
 expectations, policy rates), scheduled high-impact events, and the news headlines. Say which factors \
 drove the decision.
 - When analyst reports are provided, treat them as arguments to evaluate, not votes to count. Side \
-with the better-evidenced case and say where you disagree. The analysts are smaller local models: the \
+with the better-evidenced case and say where you disagree. The analysts are smaller, faster models (each report names its model): the \
 facts they cite (in [brackets]) are computed from stored data and are reliable, but their \
 interpretations may be wrong. The risk engine's numbers are deterministic. A withdrawn analyst produced \
 no valid report; do not guess what it would have said.

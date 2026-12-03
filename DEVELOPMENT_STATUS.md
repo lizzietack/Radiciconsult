@@ -6,7 +6,7 @@ Last updated: 2026-12-03 (UTC)
 |---|---|
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
 | 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
-| 3 AI analyst team | **Built and tested with simulated model replies. Not yet run on a real model.** The exit test (every role returns a valid report from a real local model) must be run on the user's PC: see "Phase 3" below. |
+| 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
 | 4 Debate & consensus | Partly started: **the final judge (Claude) is built and working with real data**, and now reads the analysts' reports. Debate, reassessment, weighted voting and the enforced veto are not started. |
 | 5 Gold dashboard | Not started. An early version of the gold chart and timeframe selector was built in Phase 2. |
 | 6 Paper trading | Not started |
@@ -20,12 +20,12 @@ Last updated: 2026-12-03 (UTC)
 | Criterion | State |
 |---|---|
 | Starts through Docker Compose | Met on Linux (sandbox) and **Windows** (user's PC, Docker Desktop). Not yet run on macOS. |
-| Connects to Ollama | Connected on the user's Windows PC (`mistral-nemo:latest` listed). **No inference has run yet**: Phase 3 is the first code that asks Ollama for output. |
+| Connects to Ollama | **Met** on the user's Windows PC: real inference ran (`mistral-nemo` produced valid reports for 3 roles). It runs on CPU only there, at roughly 1.5 tokens/s, so Ollama is now the fallback rather than the main analyst model. |
 | Connects to at least one real XAUUSD provider | **Met** (2026-12-03, user's Windows PC): Twelve Data live tests pass for all 7 timeframes and the quote, with every series passing validation and fresh. |
 | Retrieves verifiable financial news | **Met** (2026-12-03): the Finnhub live test passes (every item has a source URL and timestamp), and news is syncing on the dashboard. |
 | No real-money execution possible | Met: no execution code exists. Tests block order, trade and position endpoints in the OANDA adapter, and any write method in the Twelve Data adapter. |
 | Final judgement by Claude | **Working** (2026-12-03): first real verdict on XAUUSD, NO_TRADE at 45% confidence, with reasoning that cites the real price action, FRED real yields and a news headline. |
-| All nine analyst roles produce structured outputs | **Not yet met.** Built and tested with simulated replies; awaiting the live test on a real model (`tests/live/test_live_ollama.py`). |
+| All nine analyst roles produce structured outputs | **Met** (2026-12-03, user's PC): 9 of 9 valid on the first attempt from OpenAI `gpt-5-mini`, 16-33 s each, about $0.03 per run. With a local model on that PC's CPU, only 3 of 9 finished within the 10-minute limit. |
 | Missing data and failed AI services are handled safely | Partly: tested for the analyst team (model down, invalid output, time budget, rejected data) with simulated failures. |
 | All other criteria | Phase 4 and later |
 
@@ -33,7 +33,7 @@ Last updated: 2026-12-03 (UTC)
 
 ## Phase 3: AI analyst team (started 2026-12-03)
 
-Model choice (decided by you, 2026-12-03): **the analysts run on the local model** (`mistral-nemo:latest` through Ollama, free), and **Claude stays the final judge**. Cloud models for analysts are supported but off.
+Model choice (decided by you, 2026-12-03): first **the analysts on the local model** (`mistral-nemo`, free) with **Claude as the final judge**. After the speed test below you added **OpenAI `gpt-5-mini` for all analyst roles** (`CLOUD_LLM_ENABLED=true`, `ANALYST_MODEL=openai`, `STRATEGIST_MODEL=openai`), with the local model (`qwen2.5:7b`) as the fallback. Claude stays the final judge.
 
 ### Implemented
 
@@ -84,15 +84,23 @@ Model choice (decided by you, 2026-12-03): **the analysts run on the local model
 | Real stack: `POST /analysis/XAUUSD` runs on the agents worker, and the beat schedule contains `analysis-XAUUSD` | **Pass** (aborted correctly: the sandbox has no gold data) |
 | Browser tests (Playwright), including the analyst and model pages against the real stack, and a stored run rendered with mocked API data | **17 passed** |
 
-### Not yet verified: please read
+### Verified on the user's PC (2026-12-03, Windows, no GPU)
 
-- **No real model has produced a report.** This sandbox cannot download model weights, so every analyst test used simulated replies. The exit test must run on your PC:
-  `docker compose exec -e LIVE_OLLAMA_TESTS=1 backend pytest tests/live/test_live_ollama.py -v -s`
-- **Speed on your PC is unknown.** Nine generations from a 12B model can take a few minutes with a GPU, and 20-40 minutes or more on a CPU. The run records each role's time.
-- **Report quality from a 12B model is unknown.** Validation stops invented evidence and malformed output, but not weak reasoning. Claude is told the analysts are smaller local models.
+| Test | Result |
+|---|---|
+| Local `mistral-nemo` (12B), whole team: Ollama ran 100% on CPU, about 1.5 tokens/s | 3 of 9 valid (intermarket, quant, risk), each 6.5-9.5 min; the other 6 hit the 600 s limit. **Too slow to use.** |
+| Local `qwen2.5:7b` | Downloaded and installed; the test was stopped before it finished when OpenAI was added. Not measured. |
+| OpenAI `gpt-5-mini`, whole team (`tests/live/test_live_ollama.py` run, plus the Model Management usage table) | **9 of 9 valid on the first attempt**, 16-33 s per role (about 4 min per run), $0.025-0.042 per role, about $0.03 per run. |
+
+What is still not verified:
+
+- **Report quality.** Validation stops invented evidence and malformed output, but not weak reasoning. Claude reads every report as an argument to check, and is told the analysts are smaller models.
+- **Local fallback speed.** If OpenAI fails, the role falls back to `qwen2.5:7b` on the CPU, which may take several minutes per role or time out.
+- **Data sent to OpenAI.** Each analyst call sends that role's evidence (prices, macro data, events, headlines) to OpenAI, billed to your key.
 
 ### Deviations from the design doc
 
+- **The analysts run on a cloud model (OpenAI), not locally**, because the user's PC has no GPU. The spec's exit test asked for a local model; a local model still works and is the fallback, and switching back is one line in `.env` (`ANALYST_MODEL=local-default`).
 - The model registry is a YAML file and role assignments come from `.env`, rather than database tables. This keeps them simple to edit and audit until the Settings page exists (Phase 8).
 - LangGraph is not used yet. A Phase 3 run is a fixed sequence; the graph arrives with the debate loop in Phase 4 and will reuse these same steps.
 - `analysis_runs` rows are updated while a run is in progress (status, finish time). Reports and usage are append-only.
