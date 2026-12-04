@@ -109,7 +109,12 @@ docker compose down -v           # DESTROYS database and redis volumes
 - **AI Analyst Team → Monitoring:** the positions grid (who said what in each run, and what the debate
   changed) and the run history (duration, decision, cost, and any failures or fallback models).
 - **Why was the trade blocked?** The Consensus Centre lists every veto and no-trade reason; the data-quality
-  reason names the inputs, e.g. `(candles_M5:stale)`.
+  reason names the inputs, e.g. `(candles_W1:stale)`.
+- **Data-quality grades:** *blocking* (a required input: M15, H1, H4, D1 or the quote) means no analysis;
+  *warning* (another input the analysts read: W1, macro data) blocks a trade unless
+  `RISK_MIN_DATA_QUALITY=warning`; *notes* (M5 or M30 stale, no news) are shown but never block.
+- **Before each run** the agent worker refreshes any stale required input. A scheduled run whose data is still
+  stale is skipped with an `analysis.skipped` event (e.g. the provider is down) rather than recorded as NO TRADE.
 
 ## Paper trading (Phase 6)
 

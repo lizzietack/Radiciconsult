@@ -129,7 +129,7 @@ export type SnapshotInput = {
 };
 export type Snapshot = {
   id: string; instrument: string; created_at: string; validation_status: string;
-  data_quality: { market_open: boolean; inputs: Record<string, SnapshotInput>; blocking: string[]; warnings: string[] };
+  data_quality: { market_open: boolean; inputs: Record<string, SnapshotInput>; blocking: string[]; warnings: string[]; notes?: string[] };
 };
 
 // ---------- Phase 6: paper trading ----------

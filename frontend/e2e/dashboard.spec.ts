@@ -74,7 +74,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
   test("data quality explains each warning, and the gold chart shows the plan legend", async ({ page }) => {
     await page.route("**/api/hq/market/snapshots/XAUUSD/latest", (r) => r.fulfill({ json: {
       id: "s1", instrument: "XAUUSD", created_at: ts, validation_status: "warning",
-      data_quality: { market_open: true, blocking: [], warnings: ["candles_M5:stale", "candles_W1:stale", "news:none"],
+      data_quality: { market_open: true, blocking: [], warnings: ["candles_W1:stale"], notes: ["candles_M5:stale", "news:none"],
         inputs: { candles_M5: { freshness: { status: "stale", latest: ts }, validation: "valid", issues: [], bars: 300 },
                   candles_H1: { freshness: { status: "fresh", latest: ts }, validation: "valid", issues: [], bars: 300 } } },
     } }));
@@ -93,9 +93,10 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     } }));
     await page.goto("/gold");
     const dq = page.getByTestId("panel-data-quality");
-    await expect(dq).toContainText("M5 candles stale (optional, not read by the analysts)");
+    await expect(dq).toContainText("M5 candles stale (optional, not read by the analysts): noted, does not block a trade");
     await expect(dq).toContainText("W1 candles stale (optional, read by the analysts)");
-    await expect(dq).toContainText("no relevant news stored");
+    await expect(dq).toContainText("no relevant news stored: noted, does not block a trade");
+    await expect(dq).toContainText("⚠ W1 candles stale (optional, read by the analysts)");
     await expect(page.getByTestId("panel-decision")).toContainText("Proposed BUY, blocked by the rules.");
     await expect(page.getByTestId("panel-decision")).toContainText("Veto: long reward:risk 0.45");
     await expect(page.getByTestId("chart-legend")).toContainText("latest proposed long entry, stop and target (dashed: not approved)");

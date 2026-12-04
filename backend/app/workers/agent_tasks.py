@@ -1,22 +1,58 @@
 """Agent tasks (agents queue, concurrency 1)."""
 
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
 from app.agents import judge, team
 from app.core.config import get_settings
-from app.data import instruments
+from app.data import instruments, queries, snapshot, sync
 from app.data.market_hours import is_open
 from app.db.session import session_scope
-from app.models import AnalysisRunRow
+from app.models import AnalysisRunRow, SystemEvent
 from app.workers.celery_app import celery_app
+
+log = logging.getLogger(__name__)
 
 
 def _market_recently_open(symbol: str) -> bool:
     ac = instruments.get(symbol).asset_class
     now = datetime.now(UTC)
     return is_open(ac, now) or is_open(ac, now - timedelta(minutes=30))
+
+
+def _stale_inputs(symbol: str, scope=session_scope) -> list[str]:
+    """The required inputs a snapshot taken now would reject, e.g. ["candles_H1:stale", "quote"]."""
+    out = []
+    with scope() as db:
+        for tf in snapshot.REQUIRED_TFS:
+            st = queries.candles(db, symbol, tf, limit=50)["freshness"]["status"]
+            if st in ("missing", "stale"):
+                out.append(f"candles_{tf}:{st}")
+        q = next((q for q in queries.latest_quotes(db) if q["instrument"] == symbol), None)
+        old = q is not None and q["age_seconds"] > snapshot.quote_max_age().total_seconds()
+        if q is None or (old and is_open(instruments.get(symbol).asset_class, datetime.now(UTC))):
+            out.append("quote")  # an old quote only matters while the market is open (as in the snapshot)
+    return out
+
+
+def refresh_before_run(symbol: str, scope=session_scope) -> list[str]:
+    """Fetch any stale required input before a run, so a run right after a restart or the PC waking from sleep
+    does not start on old data. Returns what is still stale afterwards (empty when ready)."""
+    stale = _stale_inputs(symbol, scope)
+    if not stale:
+        return []
+    tfs = [x.split(":")[0].removeprefix("candles_") for x in stale if x.startswith("candles_")]
+    try:
+        if tfs:
+            asyncio.run(sync.sync_candles(tfs, [symbol]))
+        if "quote" in stale:
+            asyncio.run(sync.sync_quotes())
+    except Exception:
+        log.warning("refresh before run failed", exc_info=True)
+    return _stale_inputs(symbol, scope)
 
 
 @celery_app.task(name="hq.agents.analyse", soft_time_limit=4 * 3600, time_limit=4 * 3600 + 300)
@@ -42,6 +78,23 @@ def run_analysis(symbol: str = "XAUUSD", scheduled: bool = False) -> dict:
             row.status, row.finished_at = "failed", datetime.now(UTC)
             row.error = "run interrupted (worker stopped or restarted)"
         db.commit()
+    still_stale = refresh_before_run(symbol)
+    if still_stale and scheduled:
+        # Nothing would be analysed (the snapshot would be rejected), so record why and skip the run
+        # rather than storing a NO TRADE made without any analysis. A manual run goes ahead and shows it.
+        detail = "required data still stale after a refresh: " + ", ".join(still_stale)
+        with session_scope() as db:
+            db.add(
+                SystemEvent(
+                    level="warning",
+                    source="agents",
+                    event_type="analysis.skipped",
+                    message=detail,
+                    payload={"symbol": symbol, "stale": still_stale},
+                )
+            )
+            db.commit()
+        return {"status": "skipped", "detail": detail}
     try:
         with session_scope() as db:
             return team.run(db, symbol, trigger="scheduled" if scheduled else "manual")

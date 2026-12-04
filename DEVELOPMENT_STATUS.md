@@ -9,7 +9,7 @@ Last updated: 2026-12-04 (UTC)
 | 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
 | 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
-| 6 Paper trading | **Built; tested in the sandbox with simulated prices and decisions only.** No real paper trade yet: that needs an approved BUY/SELL on your PC. See "Phase 6" below. |
+| 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | Not started |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
@@ -98,8 +98,28 @@ Last updated: 2026-12-04 (UTC)
 - **The cost figures are assumptions**, not your broker's. Change the `PAPER_*` settings to match a broker
   you have in mind; the account keeps the assumptions it was opened with, and each position stores the ones
   it was traded with.
-- **Still open from Phase 5:** whether optional inputs (stale M5/M30, no news) should block trading. While
-  they do, approved decisions, and so paper trades, will be rare.
+- **Real check so far (user's PC, 2026-12-04):** the Paper Trading page shows the 10,000 USD account and a
+  real XAUUSD price (3639.45 at 07:19 GMT). The scheduler sends the paper check every minute and the candle and
+  quote syncs run on time (07:31 M5/M15 and 07:33 M30/H1 stored, all valid).
+
+### Data-quality grading and the refresh before a run (2026-12-04)
+
+Two changes after a real run at 06:44 ended NO TRADE with the snapshot rejected (M15 and H1 stale). It most
+likely ran as the PC woke or the stack restarted, before the next candle sync. The overnight logs were lost to a
+rebuild, so this is not confirmed.
+
+- **Refresh before a run:** before an analysis the agent worker checks the required inputs (M15, H1, H4, D1
+  and, while the market is open, the quote). It fetches any that are stale, then checks again. A scheduled run
+  whose data is still stale is skipped, with an `analysis.skipped` system event naming the inputs, instead of
+  storing a NO TRADE made without any analysis. A manual run goes ahead and shows the problem.
+- **Option (b), chosen by the user:** a stale **M5 or M30** series (read by no analyst) and **no news** are now
+  *notes*: shown on the data-quality panel, but they no longer lower the snapshot to "warning", so they no longer
+  block a trade. Problems with inputs the analysts read (W1, macro data) still make it "warning", which blocks a
+  trade under the default `RISK_MIN_DATA_QUALITY=valid`. Decisions stored earlier recompute exactly as before;
+  the change applies to new snapshots.
+- Tests: stale M5 and no news become notes, not warnings; refresh fetches only what is stale (M15 and H1 after
+  6 h, as in the real run) and the quote; a failed refresh reports what is still stale; nothing is fetched when
+  fresh. **264 backend tests passed; 24 browser tests passed.** Not yet seen on a real wake from sleep.
 
 ---
 
@@ -140,9 +160,8 @@ last two were built in Phase 4; the chart and timeframes in Phase 2. Phase 5 joi
 - **Nothing has been seen with your real data yet.** The sandbox has no market data, so its runs all abort.
 - **The next-run time is an estimate** from the last scheduled run: Celery beat keeps its own timer, which
   restarts whenever the scheduler container restarts.
-- **Open question: should optional inputs block trading?** The no-trade rule refuses a trade whenever the
-  snapshot is "warning". A stale M5 or M30 series (not read by any analyst, synced every 2 h to save API
-  credits), missing news or missing macro data each cause "warning". The new panel shows which it is.
+- **Decided 2026-12-04 (user): optional inputs no longer block trading.** See "Data-quality grading and the
+  refresh before a run" under Phase 6.
 
 ---
 

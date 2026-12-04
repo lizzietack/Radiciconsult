@@ -3,6 +3,10 @@
 A snapshot is the single, immutable input bundle an analysis run will read. Its `data_quality`
 section states the freshness and validation of every input; status=rejected means no analysis
 may proceed on it (the run must end NO_TRADE).
+
+Problems are graded: `blocking` (a required input) makes it rejected; `warnings` (an input the analysts read)
+make it warning, which the trade rules refuse by default; `notes` (an input no analyst depends on, or no
+news, which is a normal state) are shown but leave the status unchanged.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -17,6 +21,9 @@ from app.data.types import ValidationStatus
 from app.models import MarketSnapshotRow
 
 REQUIRED_TFS = ("M15", "H1", "H4", "D1")
+# Not read by any analyst (app/agents/analyst.py TIMEFRAMES): a stale series here is noted but does not lower
+# the snapshot's status, so it cannot block a trade. M5 still feeds the paper account's fills and exits.
+UNREAD_TFS = ("M5", "M30")
 QUOTE_MAX_AGE = timedelta(seconds=90)  # OANDA, polled every 15 s
 TWELVEDATA_QUOTE_MAX_AGE = timedelta(seconds=420)  # Twelve Data, polled every 5 min (credit budget)
 
@@ -32,7 +39,7 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
     inst = instruments.get(symbol)
     now = datetime.now(UTC)
     market_open = is_open(inst.asset_class, now)
-    quality: dict = {"market_open": market_open, "inputs": {}, "blocking": [], "warnings": []}
+    quality: dict = {"market_open": market_open, "inputs": {}, "blocking": [], "warnings": [], "notes": []}
     payload: dict = {
         "instrument": symbol,
         "as_of": now.isoformat(),
@@ -61,7 +68,9 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
             if val["status"] == "rejected" and fr["status"] != "missing":
                 quality["blocking"].append(f"candles_{tf}:invalid")
         elif fr["status"] in ("missing", "stale"):
-            quality["warnings"].append(f"candles_{tf}:{fr['status']}")
+            (quality["notes"] if tf in UNREAD_TFS else quality["warnings"]).append(
+                f"candles_{tf}:{fr['status']}"
+            )
 
     quote = next((q for q in queries.latest_quotes(db) if q["instrument"] == symbol), None)
     payload["quote"] = quote
@@ -82,7 +91,8 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
         for n in queries.news(db, limit=25, min_relevance=1)
     ]
     if not payload["recent_news"]:
-        quality["warnings"].append("news:none")
+        # A quiet news period is normal; the news analyst sees the empty list and says so.
+        quality["notes"].append("news:none")
 
     if quality["blocking"]:
         st = ValidationStatus.REJECTED

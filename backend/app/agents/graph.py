@@ -440,7 +440,9 @@ def build(ctx: Ctx):
 
     def vote(state: State) -> State:
         dq = ctx.snap.data_quality
-        flagged = {w.split(":")[0] for w in dq.get("warnings", []) + dq.get("blocking", [])}
+        flagged = {
+            w.split(":")[0] for w in dq.get("warnings", []) + dq.get("blocking", []) + dq.get("notes", [])
+        }
         by_role = {r["role"]: r for r in state["reports"]}
         revised = state.get("revised") or {}
         ballots = [
