@@ -67,6 +67,7 @@ export function DebateView() {
   const original = Object.fromEntries((run?.reports ?? []).map((r) => [r.role, r]));
   const revised = Object.fromEntries((run?.revised ?? []).map((r) => [r.role, r]));
   const failed = (d.turns ?? []).filter((t) => !t.ok);
+  const skipped = (d.reassessment ?? []).filter((r) => !r.ok);
   return (
     <div className="space-y-4">
       <div>
@@ -102,6 +103,7 @@ export function DebateView() {
                   <span className="font-mono text-xs">
                     <Position r={original[k]} />
                     {revised[k] && <> → <Position r={revised[k]} /> <span className="text-slate-500">({revised[k].extra.decision})</span></>}
+                    {!revised[k] && skipped.some((r) => r.role === k) && <span className="text-gold-400"> (not reassessed)</span>}
                   </span>
                 </div>
               ))}
@@ -122,13 +124,19 @@ export function DebateView() {
             <Panel title="Conversation" testId="transcript"><Transcript run={run} /></Panel>
           )}
 
-          {run.revised.length > 0 && (
+          {(run.revised.length > 0 || skipped.length > 0) && (
             <Panel title="Reassessment" testId="reassessment">
               <ul className="space-y-2 text-sm">
                 {run.revised.map((r) => (
                   <li key={r.id}>
                     <b className="text-slate-200">{title(r.role)}</b>{" "}
                     <span className="text-slate-500">{r.extra.decision}:</span> <span className="text-slate-300">{r.extra.change_reason}</span>
+                  </li>
+                ))}
+                {skipped.map((r) => (
+                  <li key={r.role}>
+                    <b className="text-slate-200">{title(r.role)}</b>{" "}
+                    <span className="text-gold-400">did not reassess, so its original view stands: {r.error}</span>
                   </li>
                 ))}
               </ul>

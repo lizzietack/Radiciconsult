@@ -106,7 +106,8 @@ docker compose down -v           # DESTROYS database and redis volumes
 - **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →
   reassessment → weighted vote → Claude's verdict → no-trade rules and risk review → the decision.
 - **Cost:** a run with a debate makes roughly 9 + 3-8 per round + 2-7 reassessment calls, plus 1 Claude call.
-  On `gpt-5-mini` that is a few cents. `DEBATE_MAX_ROUNDS` and `DEBATE_TOKEN_BUDGET` cap it; `DEBATE_ENABLED=false`
+  On `gpt-5-mini` that is a few cents. `DEBATE_MAX_ROUNDS` and `DEBATE_TOKEN_BUDGET` cap the debate (the reassessment always runs, one call per
+  analyst who took part); `DEBATE_ENABLED=false`
   turns the debate off (the vote then uses the original reports).
 - **Reading the decision** (Consensus Centre):
   - **NO TRADE** with "No trade:" reasons: a rule fired whatever the vote (data quality, too few votes,

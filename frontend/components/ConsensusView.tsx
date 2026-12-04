@@ -57,6 +57,9 @@ export function ConsensusView() {
   const strat = run?.reports.find((r) => r.role === "strategist");
   const riskRep = run?.reports.find((r) => r.role === "risk");
   const plan = c?.trade_plan;
+  // What each analyst did after the debate: "maintain" → maintained, "revise" → revised, "withdraw" → withdrew.
+  const VERB: Record<string, string> = { maintain: "maintained", revise: "revised", withdraw: "withdrew" };
+  const afterDebate = Object.fromEntries((run?.revised ?? []).map((r) => [r.role, VERB[r.extra.decision] ?? r.extra.decision]));
   return (
     <div className="space-y-4">
       <div>
@@ -117,8 +120,14 @@ export function ConsensusView() {
             <Panel title="Risk assessment" testId="risk-assessment">
               {c.veto_reasons.map((v, i) => <p key={`v${i}`} className="text-sm text-bear">⛔ Veto: {v}</p>)}
               {c.no_trade_reasons.map((v, i) => <p key={`n${i}`} className="text-sm text-gold-400">⚠ No trade: {v}</p>)}
-              {!c.veto_reasons.length && !c.no_trade_reasons.length && <p className="text-sm text-slate-300">No veto or no-trade rule triggered.</p>}
-              {riskRep?.status === "ok" && <p className="mt-2 text-sm text-slate-300"><b className="text-slate-400">Risk Officer ({riskRep.extra.assessment}):</b> {riskRep.summary}</p>}
+              {!c.veto_reasons.length && !c.no_trade_reasons.length && (
+                <p className="text-sm text-slate-300">
+                  {c.risk_status === "not_applicable"
+                    ? `No trade was proposed (the decision is ${label(c.decision)}), so the risk veto had nothing to review.`
+                    : "No veto or no-trade rule triggered."}
+                </p>
+              )}
+              {riskRep?.status === "ok" && <p className="mt-2 text-sm text-slate-300"><b className="text-slate-400">Risk Officer&apos;s view ({riskRep.extra.assessment}):</b> {riskRep.summary}</p>}
               {c.config && (
                 <p className="mt-2 text-xs text-slate-500">
                   Rules: min reward:risk {c.config.min_rr}, event blackout {c.config.event_blackout_hours} h, data quality ≥ {c.config.min_data_quality},
@@ -151,7 +160,7 @@ export function ConsensusView() {
                       <tr key={v.role} className="border-t border-ink-700">
                         <td className="py-1 font-sans">{v.role}</td>
                         <td>{v.original_direction}</td>
-                        <td>{v.direction}{v.stage === "revised" ? " (revised)" : ""}</td>
+                        <td>{v.direction}{v.stage === "revised" ? ` (${afterDebate[v.role] ?? "reassessed"})` : ""}</td>
                         <td>{v.confidence ?? "—"}</td>
                         {k.excluded ? <td colSpan={7} className="font-sans text-slate-500">not counted: {k.excluded}</td> : (
                           <>

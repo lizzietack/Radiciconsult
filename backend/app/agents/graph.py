@@ -393,6 +393,7 @@ def build(ctx: Ctx):
         ok = {r["role"] for r in reports if r["status"] == "ok"}
         nxt = debate.next_speakers(new, ok)
         log_["rounds"] = n
+        log_["tokens"] = ctx.router.tokens_used - ctx.debate_tokens0
         if not log_["stopped_because"]:
             if not new:
                 log_["stopped_because"] = "no messages in the round"
@@ -418,11 +419,8 @@ def build(ctx: Ctx):
             orig = by_role.get(role.key)
             if role.key not in involved or not orig or orig["status"] != "ok":
                 continue
-            if ctx.router.tokens_used - ctx.debate_tokens0 >= s.debate_token_budget:
-                results.append(
-                    {"role": role.key, "ok": False, "error": "token budget reached: original stands"}
-                )
-                continue
+            # Not limited by the debate's token budget: every analyst who took part gets its say
+            # (at most one call each), however much the debate itself used.
             if ctx.out_of_time():
                 results.append(
                     {"role": role.key, "ok": False, "error": "time budget used up: original stands"}
@@ -434,7 +432,7 @@ def build(ctx: Ctx):
             if fields:
                 revised[role.key] = team._store(db, ctx.run, fields)
         log_["reassessment"] = results
-        log_["tokens"] = ctx.router.tokens_used - ctx.debate_tokens0
+        log_["reassessment_tokens"] = ctx.router.tokens_used - ctx.debate_tokens0 - log_.get("tokens", 0)
         ctx.run.debate = log_
         db.commit()
         return {"revised": revised, "debate_log": log_}

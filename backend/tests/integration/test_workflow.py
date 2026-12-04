@@ -176,8 +176,10 @@ def test_debate_stops_at_max_rounds_and_token_budget(db, fake_redis, monkeypatch
     out = team.run(db, SYM, router=router(db, fake_chat([])), with_judge=False)
     d = out["debate"]
     assert d["stopped_because"] == "token budget of 1000 reached" and len(d["turns"]) == 2
-    assert all("token budget reached" in r["error"] for r in d["reassessment"])
-    assert not [r for r in rows(db, AnalystReportRow, out["run_id"]) if r.stage == "revised"]
+    # The reassessment is not cut by the debate's budget: everyone who took part still reassesses.
+    assert d["reassessment"] and all(r["ok"] for r in d["reassessment"])
+    revised = [r for r in rows(db, AnalystReportRow, out["run_id"]) if r.stage == "revised"]
+    assert len(revised) == len(d["reassessment"])
 
 
 def test_risk_veto_is_enforced(db, fake_redis, monkeypatch):  # noqa: F811

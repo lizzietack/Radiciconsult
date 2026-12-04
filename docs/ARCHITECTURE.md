@@ -338,7 +338,9 @@ analyse (7 specialists) → risk_officer → strategist
 * **Debate trigger:** the Strategist named a disagreement between analysts with valid reports, or the tally
   is split (bullish and bearish both present). Round 1: those analysts plus the Risk Officer. Each later
   round: the analysts challenged in the round before. It ends when no challenge is open, at
-  `DEBATE_MAX_ROUNDS`, at `DEBATE_TOKEN_BUDGET`, or at the run's time budget; the reason is stored.
+  `DEBATE_MAX_ROUNDS`, at `DEBATE_TOKEN_BUDGET` (checked before each turn), or at the run's time budget; the
+  reason is stored. The budget covers the debate only: the reassessment is not cut by it, so a long debate
+  cannot leave the analysts who took part without a chance to reassess.
 * **Messages** (`debate_messages`, append-only): speaker, target, stance (challenge, rebuttal, concession,
   support), claim, and at least one evidence id. The ids are restricted by the schema to the speaker's
   evidence plus everything any analyst cited, and checked again on receipt.

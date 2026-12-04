@@ -52,7 +52,8 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     revised: [rep("technical", "neutral", "revised", { decision: "revise", change_reason: "real yields outweigh the breakout" }),
       rep("intermarket", "withdrawn", "revised", { decision: "withdraw", change_reason: "correlation too unstable" })],
     debate: { held: true, reason: "1 disagreement(s): real yields vs structure", rounds: 2, stopped_because: "no open challenges", tokens: 21000,
-      turns: [{ role: "risk", round: 1, ok: false, tokens: 0, error: "openai: timeout" }] },
+      turns: [{ role: "risk", round: 1, ok: false, tokens: 0, error: "openai: timeout" }],
+      reassessment: [{ role: "quant", ok: false, error: "time budget used up: original stands" }] },
     debate_messages: [
       { seq: 1, round: 1, speaker_role: "intermarket", target_role: "technical", stance: "challenge", claim: "Rising real yields undercut the breakout.",
         evidence_ids: ["macro:DFII10"], served_model: "gpt-5-mini", created_at: ts },
@@ -77,6 +78,8 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await expect(page.getByTestId("positions")).toContainText("bullish 60% → neutral 60% (revise)");
     await expect(page.getByTestId("positions")).toContainText("(withdraw)");
     await expect(page.getByTestId("reassessment")).toContainText("real yields outweigh the breakout");
+    await expect(page.getByTestId("reassessment")).toContainText("Quantitative Analyst did not reassess, so its original view stands: time budget used up");
+    await expect(page.getByTestId("positions")).toContainText("(not reassessed)");
     await expect(page.getByTestId("final-vote")).toContainText("NO TRADE");
   });
 
@@ -99,6 +102,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     const v = page.getByTestId("votes");
     await expect(v).toContainText("not counted: withdrew after the debate");
     await expect(v).toContainText("neutral (revised)");
+    await expect(v).toContainText("withdrawn (withdrew)");
     await expect(page.getByTestId("history")).toContainText("changed");
   });
 });
