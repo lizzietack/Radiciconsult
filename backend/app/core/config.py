@@ -88,6 +88,7 @@ class Settings(BaseSettings):
     # --- Paper trading (Phase 6). Simulated only: there is no broker code path. ---
     # Prediction accountability (Phase 7): judgements checked against the market at the end of their horizon.
     prediction_scoring_enabled: bool = True
+    alerts_enabled: bool = True  # scan the alert rules every minute (stored data only)
     prediction_settle_minutes: int = 20  # wait after the horizon ends, so the closing bars have been synced
     prediction_wait_hours: int = 6  # then mark a judgement unscorable if no price is stored near its end
     prediction_min_outcomes: int = (

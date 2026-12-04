@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Sidebar } from "@/components/Sidebar";
+import { AlertBell } from "@/components/AlertBell";
 import { UtcAccraClock } from "@/components/Clock";
 
 export const metadata: Metadata = {
@@ -22,7 +23,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               >
                 Research + paper trading only
               </span>
-              <UtcAccraClock />
+              <div className="flex items-center gap-3">
+                <UtcAccraClock />
+                <AlertBell />
+              </div>
             </header>
             <main className="flex-1 p-5">{children}</main>
           </div>

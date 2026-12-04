@@ -11,6 +11,7 @@ Last updated: 2026-12-04 (UTC)
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Started (2026-12-04): prediction accountability built**, tested in the sandbox with simulated prices. Calibration feeds the vote. Backtesting and historical comparisons not started. See "Phase 7" below. |
+| Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). Dashboard notifications only. See "Alerts" below. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
@@ -34,6 +35,64 @@ Last updated: 2026-12-04 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Alerts (spec §12, built 2026-12-04, at the user's request)
+
+### Implemented
+
+- **Eight rules** (`app/alerts/`), each reading stored data only, run every minute by `hq.alerts.scan` on the
+  paper worker:
+
+  | Spec item | Rule as built | Default |
+  |---|---|---|
+  | Major economic announcements | A scheduled release of that importance is due within the lead time (also when the time is only FRED's standard release time, which the alert says); again when its actual figure is stored | high, 30 min before |
+  | Breaking geopolitical news | A headline whose keyword topics include a chosen topic, published recently | geopolitics, last 90 min, at most 5 a minute |
+  | Significant XAUUSD movements | Two 5-minute closes this far apart differ by at least the threshold; never on stale prices | 0.5% within 60 min |
+  | Market structure changes | The swing-based trend (up / down / range) changed after a bar closed | H4 and D1 |
+  | Consensus changes | The final decision differs from the previous run's | NO TRADE ↔ NEUTRAL WAIT ignored |
+  | High analyst disagreement | The run's weighted disagreement reached the threshold | 0.6 (NO TRADE gate is 0.75) |
+  | Invalidated trading hypotheses | Claude's current BULLISH/BEARISH call, before its horizon ends: a 5-minute close beyond the price named in its invalidation text (else the plan's stop) | on |
+  | Paper trade entry and exit | Each entry and exit, and (switchable) each refused order | on |
+
+- **Each event raises one alert**, enforced by a unique key in the database; scanning again adds nothing. A rule
+  looks back 6 hours, so switching one on does not raise a flood of old events.
+- **Stored permanently:** `alerts` (migration 0010) is append-only. "Read" is one bookmark time, not an edit.
+- **Settings:** each rule can be switched off and its thresholds changed on the Alerts page; values are
+  checked on the server (range, type, allowed choices). Stored in `app_settings`.
+- **Dashboard:** a bell in the header (unread count, the latest 8, "mark all read") and an **Alerts** page
+  (history filtered by rule, links to the relevant page or news source, rule settings, delivery channels).
+- **Modular delivery:** a `Channel` interface. The dashboard is the only channel; Telegram and email are listed
+  as "not built". A failing channel cannot stop the others or the stored record.
+- **First writes through the browser proxy:** until now it forwarded reads only. It now forwards exactly two
+  writes (rule settings, mark read), only from the dashboard's own origin; every other POST/PUT is refused.
+
+### Tested (sandbox)
+
+| Test | Result |
+|---|---|
+| Unit: settings defaults, overrides and validation (range, type, whole numbers, choices, lists); unknown rule; reading a price level from invalidation text (nearest on the wrong side, ignoring percentages, years and far numbers) | **15 passed** |
+| Real Postgres, simulated data: each of the 8 rules fires on its condition and not otherwise (moves only on fresh prices; consensus changes with and without the NO TRADE/WAIT setting; invalidation from the text, then from the plan stop, and not after a newer neutral call; news by topic and age; a release before and after the actual, and one whose time is unconfirmed; structure only on a change); one alert per event; a failing rule does not stop the others; switched-off rules stay quiet; alerts cannot be edited or deleted; read bookmark never moves back; schedule entry | **10 passed** |
+| Whole backend suite | **300 passed** (35 skipped) |
+| Browser: real stack (feed and rules served; writes refused cross-origin, without an origin, on other paths, and with invalid values; a real rule change saved and reverted) and mocked UI data (bell count, dropdown, mark read; history; a rule change refused and then saved) | **29 passed** (2 skipped) |
+| Rebuilt stack: the scheduler sends `hq.alerts.scan` every minute and the paper worker runs it (0 alerts: the sandbox has no live data) | **Pass** |
+
+Also fixed: a Phase 6 test of the refresh before a run depended on the time of day (H4 is stale too at some
+hours); it now accepts both.
+
+### Not yet verified: please read
+
+- **No real alert has been raised yet.** On your PC, alerts from the last 6 hours of stored data may appear in
+  the first minute after the update (for example a paper order refusal or a consensus change).
+- **News topics are keyword tags on the headline**, not an assessment of impact; a "missile" headline about an
+  old event still matches. That is why the rule also limits how recent the headline is.
+- **The invalidation level is read from Claude's own words.** When its invalidation names no price, the plan's
+  stop is used; when there is neither (a NEUTRAL call, or no plan), this rule cannot fire.
+- **Economic releases:** FRED gives release dates only. The "due soon" alert uses the standard 08:30 New York
+  time and says it is unconfirmed; the "released" alert needs a calendar provider that supplies actual figures,
+  so it cannot fire on your setup.
+- **Sound and desktop notifications are not built**; the bell updates every 30 s while a dashboard page is open.
 
 ---
 
@@ -605,7 +664,7 @@ OANDA issued only an MT5 demo login, which has no v20 REST API, so Twelve Data (
 
 - **Ollama:** the sandbox cannot download native Ollama or any model weights. Connectivity was tested against the official `ollama/ollama:0.5.4` container published on the host port 11434, which mimics native Ollama on macOS. **No model inference has been run.** Run `./scripts/check_ollama.sh` on the Mac to confirm.
 - **Not tested on macOS or Docker Desktop.** Testing was on Linux Docker Engine 29, where `host.docker.internal` comes from `extra_hosts: host-gateway`.
-- **Not done in Phase 1, though the spec lists them:** rate limiting, WebSockets and alerts. They are scheduled for the phases that first need them (WebSockets in Phase 5, rate limiting in Phase 8).
+- **Not done in Phase 1, though the spec lists them:** rate limiting, WebSockets and alerts. They are scheduled for the phases that first need them (WebSockets in Phase 5, rate limiting in Phase 8). Alerts were built on 2026-12-04.
 
 ### Remaining before Phase 2 can start
 

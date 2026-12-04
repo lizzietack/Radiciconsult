@@ -146,6 +146,23 @@ docker compose down -v           # DESTROYS database and redis volumes
   record changes its vote weight; default 20), `PREDICTION_SETTLE_MINUTES`, `PREDICTION_WAIT_HOURS`.
 - "Not checked: no price stored near …" means the price history has a gap there (the PC was off or asleep).
 
+## Alerts
+
+- Every minute the paper worker (`hq.alerts.scan`) runs the alert rules over stored data (no API calls) and
+  stores each new event once. Where to look: the bell at the top right (unread count, latest 8) and the
+  **Alerts** page (history, rule switches and thresholds, delivery channels). API: `GET /api/v1/alerts`,
+  `GET /api/v1/alerts/rules`, `PUT /api/v1/alerts/rules/{rule}`, `POST /api/v1/alerts/read`.
+- Rules (all on by default): major economic announcements (before and at release), breaking news on chosen
+  topics (keyword tags, default geopolitics), XAUUSD moves (default 0.5% within 60 min), market structure
+  changes (default H4 and D1), consensus changes, high analyst disagreement (default 0.6), Claude's current
+  call invalidated (a 5-minute close beyond the price in its invalidation, else the plan's stop), and paper
+  entries, exits and refused orders.
+- A rule only looks back 6 hours, so turning one on does not flood the bell with old events.
+- `ALERTS_ENABLED=false` stops the scan (the page says so). The dashboard is the only delivery channel;
+  Telegram and email are not built.
+- The browser proxy forwards only two kinds of write, both from the dashboard's own origin: rule settings and
+  "mark all read". Everything else stays read-only.
+
 ## Debate and consensus
 
 - **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →

@@ -195,3 +195,31 @@ export type Accuracy = {
   pending: { count: number; next: { kind: string; role: string | null; direction: string; horizon: string; made_at: string; check_at: string }[] };
   recent: Outcome[];
 };
+
+export type AlertSeverity = "info" | "warning" | "critical";
+export type AlertItem = {
+  id: string;
+  created_at: string;
+  occurred_at: string;
+  rule: string;
+  rule_label: string;
+  severity: AlertSeverity;
+  instrument: string | null;
+  title: string;
+  body: string;
+  link: string | null;
+  payload: Record<string, unknown>;
+  unread: boolean;
+};
+export type AlertFeed = { items: AlertItem[]; unread: number; read_through: string | null; enabled: boolean };
+export type AlertParam = { kind: "number" | "int" | "bool" | "choice" | "list"; label: string; min: number | null; max: number | null; choices: string[] };
+export type AlertRule = {
+  key: string;
+  label: string;
+  description: string;
+  severity: AlertSeverity;
+  settings: Record<string, unknown> & { enabled: boolean };
+  defaults: Record<string, unknown>;
+  params: Record<string, AlertParam>;
+};
+export type AlertRules = { rules: AlertRule[]; channels: { name: string; label: string; status: string }[]; enabled: boolean };

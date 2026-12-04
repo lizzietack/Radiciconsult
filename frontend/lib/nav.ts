@@ -1,6 +1,6 @@
 export type NavItem = { href: string; label: string; phase: number; description: string };
 
-/** Navigation for all 12 sections. `phase` is the phase that delivers the section's real content. */
+/** Navigation for the 12 sections plus Alerts. `phase` is the phase that delivers the section's real content. */
 export const NAV: NavItem[] = [
   { href: "/", label: "Overview", phase: 1, description: "System status and market summary" },
   { href: "/gold", label: "Gold Intelligence", phase: 2, description: "XAUUSD charts, levels and AI overlays" },
@@ -13,5 +13,6 @@ export const NAV: NavItem[] = [
   { href: "/paper", label: "Paper Trading", phase: 6, description: "Virtual account and simulated fills" },
   { href: "/performance", label: "Performance Analytics", phase: 6, description: "Prediction accuracy, equity and drawdown" },
   { href: "/models", label: "Model Management", phase: 3, description: "Model registry and routing" },
-  { href: "/settings", label: "Settings", phase: 8, description: "Risk limits, alerts and providers" },
+  { href: "/alerts", label: "Alerts", phase: 7, description: "Alert history and rule settings" },
+  { href: "/settings", label: "Settings", phase: 8, description: "Risk limits, providers and models" },
 ];

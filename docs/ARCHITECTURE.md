@@ -186,7 +186,11 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 **Phase 7 — prediction accountability (as built, migration 0009)**
 * `prediction_outcomes` *(append-only, one per judgement)* — kind `judge|team|analyst`, source_id, run_id, role, stage, direction, confidence, horizon `4h|1d|3d|1w`, horizon_label, made_at, check_at, status `scored|unscorable`, reason, ref_price, outcome_price, move, band, realized `up|down|flat`, correct, approved, plan_side, stop, target, path_hit, scored_at.
 
-**Cross-cutting**: `alerts` (rule, fired_at, payload, acknowledged_at), `audit_log` *(immutable)* (actor, action, resource, ts, payload).
+**Alerts (as built, migration 0010)**
+* `alerts` *(append-only)* — id, created_at, occurred_at, rule, severity `info|warning|critical`, instrument, title, body, link, dedupe_key (unique: one alert per event), payload. There is no acknowledged_at column: "read" is one bookmark time in `app_settings` (`alerts.read_through`), so the history is never edited. Rule settings are in `app_settings` (`alerts.rules`); the last seen market structure per timeframe in `alerts.structure_state`.
+* Delivery is a `Channel` interface (`app/alerts/channels.py`). The dashboard is the only channel; Telegram and email would each be one class that sends a stored alert, with credentials from secrets.
+
+**Cross-cutting**: `audit_log` *(immutable)* (actor, action, resource, ts, payload): not built.
 
 ---
 

@@ -58,8 +58,11 @@ def test_refresh_before_run_fetches_stale_inputs(db, monkeypatch):  # noqa: F811
 
     assert agent_tasks._stale_inputs("BTCUSD", scope)  # stale before
     assert agent_tasks.refresh_before_run("BTCUSD", scope) == []
-    # Only what is stale is fetched: after 6 h that is M15 and H1 (H4 and D1 allow longer), as in the real 06:44 run.
-    assert called["candles"] == (["M15", "H1"], ["BTCUSD"]) and called["quotes"]
+    # Only what is stale is fetched: after 6 h that is M15 and H1, as in the real 06:44 run, and H4 too when
+    # the clock is past the point where its next bar was due; D1 allows longer.
+    tfs, symbols = called["candles"]
+    assert symbols == ["BTCUSD"] and called["quotes"]
+    assert tfs[:2] == ["M15", "H1"] and set(tfs) <= {"M15", "H1", "H4"}
 
 
 def test_refresh_reports_what_is_still_stale(db, monkeypatch):  # noqa: F811
