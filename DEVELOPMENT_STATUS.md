@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-03 (UTC)
+Last updated: 2026-12-04 (UTC)
 
 | Phase | Status |
 |---|---|
@@ -9,7 +9,7 @@ Last updated: 2026-12-03 (UTC)
 | 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
 | 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
-| 6 Paper trading | Not started |
+| 6 Paper trading | **Built; tested in the sandbox with simulated prices and decisions only.** No real paper trade yet: that needs an approved BUY/SELL on your PC. See "Phase 6" below. |
 | 7 Intelligence improvement | Not started |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
@@ -31,7 +31,75 @@ Last updated: 2026-12-03 (UTC)
 | The debate process works | **Met (real data, 2026-12-04).** The run after the fixes held a debate, every debater reassessed, and each kept-or-changed reason is consistent with its position. (Two defects in the first run, both fixed: see below.) |
 | The consensus engine produces reproducible results | **Met (real data, 2026-12-04).** The real run's decision recomputed from its stored inputs: identical. |
 | Risk vetoes are enforced | **Not yet met on real data.** Enforced in code and by database checks, tested against the real Postgres with simulated replies. The real run's decision was NEUTRAL / WAIT, so there was no proposal to veto. |
+| Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Phase 6: Paper trading (started 2026-12-04)
+
+### Implemented
+
+- **A virtual account** (`paper_accounts`): starting balance from `PAPER_STARTING_BALANCE` (10,000 USD). It
+  is created the first time the paper worker runs or the page is opened, with the cost assumptions of that
+  moment stored on it. Decisions made before the account existed are not traded.
+- **Orders come only from approved decisions.** Every minute the paper worker (`hq.paper.tick`, stored data
+  only, no API calls) turns each new **approved** BUY/SELL into an order. NO TRADE, NEUTRAL / WAIT and vetoed
+  proposals create nothing. AI recommendations (`consensus_reports`) and simulated trades (`paper_orders`,
+  `paper_positions`) are separate tables.
+- **Refusals are recorded with the reason**, never silently dropped: decision older than 20 min when seen;
+  a position in the same direction already open (one position at a time); price already past the stop or
+  target at the fill; reward:risk at the fill price below `RISK_MIN_RR`; size below 0.01 oz; no price
+  within 30 min (market closed). An approved decision in the **opposite** direction closes the open
+  position and opens the new one.
+- **Execution model** (`app/paper/engine.py`):
+  - fill at the first price stored **after** the order plus a 2 s delay, never at an earlier or touched price;
+  - buys at the ask, sells at the bid. Twelve Data has no bid/ask, so a configured spread (0.35 USD/oz) is
+    used; a real bid/ask is used where the source has one. Slippage is 0.10 USD/oz per market or stop fill;
+  - **stops are stop-market orders**: if a bar opens beyond the stop, the fill is that open, not the stop;
+  - targets need trading through by 0.10 USD (a touch does not fill); a bar opening beyond the target fills at
+    that open;
+  - when one bar reaches both, the stop is assumed; bars from before the fill are ignored;
+  - closed after 72 h if neither level is hit;
+  - financing at each 17:00 New York rollover (long 0.40, short 0.10 USD/oz per night; Wednesday ×3);
+  - commission configurable (0 by default: spot-gold CFD brokers usually charge through the spread);
+  - **partial fills are not modelled** (all-or-nothing; paper sizes are a few ounces). Stated on the page.
+- **Sizing:** 1% of the current balance at risk, counting exit spread and slippage; capped at 10× leverage;
+  rounded down to 0.01 oz.
+- **History is frozen in the database:** an order can change only while pending and a position only while
+  open; nothing can be deleted; one order per decision and one open position per instrument are unique
+  indexes; a filled order without a price, or a closed position without its result, is refused.
+- **Events:** each entry, exit and refusal is written to `system_events` (source `paper`) for the alerts
+  system.
+- **API** (read only): `GET /api/v1/paper/account | positions | orders | performance`.
+- **Pages:** Paper Trading (account, open position with floating P&L, every order including refusals and
+  their reasons, closed trades with costs and R, the assumptions); Performance Analytics (trades, win rate,
+  profit factor, net P&L, drawdown, average R and planned R:R, equity and drawdown curves, costs); the
+  Overview's "Active paper positions" panel. Prediction accuracy and per-analyst performance are Phase 7.
+
+### Tested (sandbox, simulated prices and decisions)
+
+| Test | Result |
+|---|---|
+| Execution model unit tests: no fill on a price seen before the order arrives; bid/ask sides and slippage; target touch vs. trade-through; **price gaps through a paper stop-loss** (long and short); stop without a gap; stop and target in one bar; bars before the fill ignored; time exit; short target; rollovers (Wednesday ×3, no weekends); sizing (risk, leverage cap, minimum); P&L cost breakdown; metrics (win rate, profit factor, equity curve, drawdown) | **14 passed** |
+| Against the real Postgres: approved decision → order → fill after the delay → target hit after a touch was ignored; **gap through the stop** (loss −2.4 R against a planned −1 R); vetoed decision creates no order; stale decision refused; poor R:R at the fill refused; unfilled order expires; one position at a time, and an opposite decision reverses; finished rows cannot be updated or deleted; database refuses a second order per decision and a filled order without a price; switched off does nothing | **10 passed** (with the beat schedule check) |
+| Whole backend suite | **260 passed** (35 skipped: live and environment-gated) |
+| Browser: real stack (paper endpoints read-only through the proxy, pages and Overview panel show the real empty account) and mocked UI data (open position, refused order with reason, gapped stop, metrics, both curves drawn) | **24 passed** (2 skipped: environment-gated) |
+| Rebuilt stack: the scheduler sends `hq.paper.tick` every minute and the paper-trading-worker runs it (empty account, no actions) | **Pass** |
+| Screenshots of the Paper Trading and Performance pages | Checked |
+
+### Not yet verified: please read
+
+- **No paper trade has been made on real prices.** Every decision so far has been NO TRADE or NEUTRAL /
+  WAIT. The first approved BUY or SELL on your PC will be the first real test.
+- **Fills on your setup are coarse.** Twelve Data quotes arrive every 5 minutes and M5 bars every 10, so an
+  order usually fills on the next quote, a few minutes after the decision, and stops and targets are
+  checked on M5 bars. That is conservative, not flattering, but it is not tick-accurate.
+- **The cost figures are assumptions**, not your broker's. Change the `PAPER_*` settings to match a broker
+  you have in mind; the account keeps the assumptions it was opened with, and each position stores the ones
+  it was traded with.
+- **Still open from Phase 5:** whether optional inputs (stale M5/M30, no news) should block trading. While
+  they do, approved decisions, and so paper trades, will be rare.
 
 ---
 

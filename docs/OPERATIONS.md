@@ -111,6 +111,25 @@ docker compose down -v           # DESTROYS database and redis volumes
 - **Why was the trade blocked?** The Consensus Centre lists every veto and no-trade reason; the data-quality
   reason names the inputs, e.g. `(candles_M5:stale)`.
 
+## Paper trading (Phase 6)
+
+- **What it does:** every minute the `paper-trading-worker` (task `hq.paper.tick`) turns new **approved**
+  decisions into simulated orders, fills them on the next stored price, and closes positions at the stop,
+  target, 72 h limit, or an opposite approved decision. It reads only the database; it calls no API and has
+  no broker code.
+- **Where to look:** Paper Trading (account, open position, every order and why any was refused, closed
+  trades, assumptions); Performance Analytics (metrics, equity and drawdown); Overview ("Active paper
+  positions"). API: `GET /api/v1/paper/account | positions | orders | performance`.
+- **Settings** (`.env`, then restart the backend, scheduler and paper-trading-worker): `PAPER_STARTING_BALANCE`,
+  `PAPER_SPREAD_USD`, `PAPER_SLIPPAGE_USD`, `PAPER_COMMISSION_PER_OZ`, `PAPER_SWAP_LONG_PER_OZ`,
+  `PAPER_SWAP_SHORT_PER_OZ`, `PAPER_LATENCY_SECONDS`, `PAPER_TP_TRADE_THROUGH_USD`, `PAPER_ORDER_TTL_MINUTES`,
+  `PAPER_SIGNAL_MAX_AGE_MINUTES`, `PAPER_MAX_HOLD_HOURS`, `PAPER_MAX_LEVERAGE`; risk per trade is
+  `RISK_PER_TRADE_PCT`. `PAPER_TRADING_ENABLED=false` stops new orders and position management.
+- **The starting balance is fixed** once the account exists (its row cannot be changed). History is never
+  deleted; to start a fresh account, restore an earlier backup or ask for a reset tool.
+- **Why no order?** The Paper Trading page lists every refused or expired order with its reason. If there
+  are no orders at all, no decision has been approved (see the Consensus Centre).
+
 ## Debate and consensus
 
 - **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →
@@ -125,7 +144,7 @@ docker compose down -v           # DESTROYS database and redis volumes
   - **NO TRADE** with "Veto:" reasons: a BUY or SELL was proposed and the risk review refused it
     (reward:risk, event blackout, extreme volatility, or the Risk Officer rated it unacceptable). The
     proposal is kept for the record; the database will not store it as approved.
-  - **approved**: a paper-trading opportunity that passed every rule. Phase 6 will trade only these.
+  - **approved**: a paper-trading opportunity that passed every rule. The paper account trades only these.
 - **Check a decision:** `GET /api/v1/consensus/verify/{id}` recomputes it from the stored inputs and reports any
   difference. The Consensus Centre runs this check for the latest decision.
 - **History:** `GET /api/v1/consensus/XAUUSD/history` lists recent decisions and marks where the decision changed.

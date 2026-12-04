@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { PerformanceView } from "@/components/PerformanceView";
 
 export default function Page() {
-  return <PlannedSection href="/performance" />;
+  return <PerformanceView />;
 }

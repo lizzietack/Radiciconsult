@@ -23,6 +23,7 @@ celery_app = Celery(
         "app.workers.tasks",
         "app.workers.data_tasks",
         "app.workers.agent_tasks",
+        "app.workers.paper_tasks",
         "app.workers.signals",
     ],
 )
@@ -68,6 +69,7 @@ def build_schedule(
     market_provider: str = "oanda",
     judge_interval_minutes: int = 0,
     analysis_interval_minutes: int = 0,
+    paper_trading_enabled: bool = False,
 ) -> dict:
     # expires: a worker busy with a long job must not come back to a backlog of stale heartbeats.
     sched = {
@@ -76,6 +78,14 @@ def build_schedule(
     }
     if data_sync_enabled:
         sched |= _data_schedule(market_provider)
+    if paper_trading_enabled:
+        # Stored data only (no API calls): fill simulated orders and manage the paper position.
+        sched["paper-tick-XAUUSD"] = {
+            "task": "hq.paper.tick",
+            "schedule": 60.0,
+            "kwargs": {"symbol": "XAUUSD"},
+            "options": {"expires": 55},
+        }
     if analysis_interval_minutes > 0:
         # The analyst team, then Claude's verdict on their reports. Replaces the standalone judge run.
         sched["analysis-XAUUSD"] = {
@@ -117,6 +127,7 @@ celery_app.conf.update(
         settings.market_data_provider,
         settings.claude_judge_interval_minutes,
         settings.analysis_interval_minutes if settings.analyst_team_enabled else 0,
+        settings.paper_trading_enabled,
     ),
 )
 

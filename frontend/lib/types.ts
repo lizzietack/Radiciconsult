@@ -131,3 +131,40 @@ export type Snapshot = {
   id: string; instrument: string; created_at: string; validation_status: string;
   data_quality: { market_open: boolean; inputs: Record<string, SnapshotInput>; blocking: string[]; warnings: string[] };
 };
+
+// ---------- Phase 6: paper trading ----------
+export type PaperMark = { price: number; at: string; source: string };
+export type PaperPosition = {
+  id: string; consensus_id: string | null; instrument: string; side: "long" | "short"; qty: number;
+  entry_price: number; entry_mid: number; stop: number; target: number | null; planned_rr: number | null;
+  rr_at_fill: number | null; risk_usd: number; opened_at: string; max_hold_until: string; status: "open" | "closed";
+  closed_at: string | null; exit_price: number | null; exit_reason: string | null; gross_pnl: number | null;
+  execution_cost: number | null; commission: number | null; swap: number | null; net_pnl: number | null;
+  r_multiple: number | null; floating_pnl?: number; mark?: PaperMark;
+};
+export type PaperOrder = {
+  id: string; consensus_id: string | null; position_id: string | null; purpose: "open" | "close"; side: "buy" | "sell";
+  status: "pending" | "filled" | "cancelled" | "rejected"; reason: string | null; requested_at: string;
+  decision: string | null; plan: Record<string, unknown>; qty: number | null; filled_at: string | null;
+  fill_price: number | null; fill_mid: number | null; spread_cost: number | null; slippage: number | null;
+  price_source: string | null;
+};
+export type PaperAccount = {
+  account: {
+    id: string; created_at: string; currency: string; starting_balance: number; balance: number;
+    floating_pnl: number; equity: number; return_pct: number;
+  };
+  enabled: boolean; open_position: PaperPosition | null; pending_orders: PaperOrder[]; mark: PaperMark | null;
+  assumptions: Record<string, string | number>;
+};
+export type PaperSummary = {
+  trades: number; wins: number; losses: number; win_rate_pct: number | null; profit_factor: number | null;
+  net_pnl: number; gross_pnl: number; avg_win: number | null; avg_loss: number | null; avg_planned_rr: number | null;
+  avg_r_multiple: number | null; costs: { execution: number; commission: number; swap: number };
+  exit_reasons: Record<string, number>;
+};
+export type PaperPerformance = {
+  summary: PaperSummary; since: string; has_decisions: boolean;
+  equity_curve: { at: string; equity: number }[];
+  drawdown: { max_usd: number; max_pct: number; current_pct: number; series: { at: string; drawdown_pct: number }[] };
+};

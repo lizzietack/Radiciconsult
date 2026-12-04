@@ -5,8 +5,10 @@ import { fmtClock, fmtTime } from "@/lib/time";
 import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import { DataQuality } from "@/components/DataQuality";
 import { DecisionSummary } from "@/components/Decision";
+import { OpenPosition } from "@/components/PaperView";
+import { pnlCls, usd } from "@/lib/paper";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import type { ConsensusLatest, EconEvent, JudgeLatest, AnalysisLatest, Monitor, ProviderStatus, Quote, Snapshot } from "@/lib/types";
+import type { PaperAccount, ConsensusLatest, EconEvent, JudgeLatest, AnalysisLatest, Monitor, ProviderStatus, Quote, Snapshot } from "@/lib/types";
 
 type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
@@ -26,7 +28,7 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers, gold, providers, events, judge, team, decision, mon, snap] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events, judge, team, decision, mon, snap, paper] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
@@ -39,6 +41,7 @@ export default async function Overview() {
     backendGet<ConsensusLatest>("/api/v1/consensus/XAUUSD/latest"),
     backendGet<Monitor>("/api/v1/analysis/XAUUSD/monitor?limit=1"),
     backendGet<Snapshot>("/api/v1/market/snapshots/XAUUSD/latest"),
+    backendGet<PaperAccount>("/api/v1/paper/account"),
   ]);
   const lastRun = mon.ok ? mon.data.runs[0] : undefined;
 
@@ -173,7 +176,17 @@ export default async function Overview() {
             <Status ok={false} label={`Unavailable (${events.error})`} />
           )}
         </Panel>
-        <Panel title="Active paper positions"><Unavailable what="Paper trading (Phase 6)" /></Panel>
+        <Panel title="Active paper positions" testId="panel-paper">
+          {paper.ok ? (
+            <>
+              <OpenPosition p={paper.data.open_position} compact />
+              <Row k="paper equity" v={<>{usd(paper.data.account.equity)} <span className={pnlCls(paper.data.account.return_pct)}>({paper.data.account.return_pct > 0 ? "+" : ""}{paper.data.account.return_pct.toFixed(2)}%)</span></>} />
+              <p className="mt-1 text-xs text-slate-500">Simulated account; no broker.</p>
+            </>
+          ) : (
+            <Status ok={false} label={`Unavailable (${paper.error})`} />
+          )}
+        </Panel>
       </div>
     </div>
   );

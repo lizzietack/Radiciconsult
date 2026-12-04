@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import analysis, health, judge, market, system
+from app.api.routes import analysis, health, judge, market, paper, system
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import require_api_key
@@ -48,7 +48,7 @@ async def lifespan(_: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title="AI Trading Intelligence HQ", version="0.6.0", lifespan=lifespan)
+    app = FastAPI(title="AI Trading Intelligence HQ", version="0.7.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -60,6 +60,7 @@ def create_app() -> FastAPI:
     app.include_router(market.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
     app.include_router(judge.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
     app.include_router(analysis.api, prefix="/api/v1", dependencies=[Depends(require_api_key)])
+    app.include_router(paper.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
     return app
 
 

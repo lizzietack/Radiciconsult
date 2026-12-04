@@ -177,12 +177,11 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 * `role_model_assignments` — role, primary_model_id, fallback_model_ids uuid[].
 * `model_usage` *(immutable)* — id, run_id, role, model_id, provider, tokens_in, tokens_out, latency_ms, est_cost_usd, outcome (`ok|error|timeout|fallback`), created_at.
 
-**Phase 6 — paper trading**
-* `paper_accounts` — id, name, base_ccy, starting_balance, created_at.
-* `paper_orders` — id, account_id, consensus_id nullable, instrument, side, type, requested_price, sl, tp, qty, status, created_at; status transitions stored in `paper_order_events` *(immutable)*.
-* `paper_fills` *(immutable)* — id, order_id, ts, price, qty, spread_cost, slippage, commission.
-* `paper_positions` — id, account_id, instrument, side, qty, avg_price, sl, tp, opened_at, closed_at, realised_pnl, swap.
-* `equity_snapshots` *(hypertable)* — account_id, ts, balance, equity, margin_used, drawdown.
+**Phase 6 — paper trading (as built, migration 0008)**
+* `paper_accounts` *(append-only)* — id, name, starting_balance, currency, assumptions, created_at.
+* `paper_orders` — id, account_id, consensus_id (one open order per decision), position_id, purpose `open|close`, side, status `pending|filled|cancelled|rejected`, reason, requested_at, plan, qty, filled_at, fill_price, fill_mid, spread_cost, slippage, price_source. Frozen once not pending.
+* `paper_positions` — id, account_id, entry_order_id, consensus_id, side, qty, entry_price/mid, stop, target, planned_rr, rr_at_fill, risk_usd, opened_at, max_hold_until, status `open|closed` (one open per instrument), closed_at, exit_price/mid, exit_reason, gross_pnl, execution_cost, commission, swap, net_pnl, r_multiple, assumptions. Frozen once closed.
+* The equity curve and drawdown are computed from closed positions on request (no separate table). Entry, exit and refusal events go to `system_events`.
 
 **Cross-cutting**: `alerts` (rule, fired_at, payload, acknowledged_at), `audit_log` *(immutable)* (actor, action, resource, ts, payload).
 

@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { PaperView } from "@/components/PaperView";
 
 export default function Page() {
-  return <PlannedSection href="/paper" />;
+  return <PaperView />;
 }

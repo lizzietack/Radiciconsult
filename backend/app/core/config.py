@@ -85,6 +85,24 @@ class Settings(BaseSettings):
     analysis_max_minutes: int = 90
     analysis_interval_minutes: int = 60  # scheduled run (analysts + Claude's verdict); 0 = on demand
 
+    # --- Paper trading (Phase 6). Simulated only: there is no broker code path. ---
+    paper_trading_enabled: bool = True
+    paper_starting_balance: float = 10_000.0  # USD, used when the account is first created
+    # Execution assumptions. Twelve Data gives last prices only, so the spread is an assumption unless a
+    # quote carries a real bid/ask (then the real one is used).
+    paper_spread_usd: float = 0.35  # full bid/ask spread per oz
+    paper_slippage_usd: float = 0.10  # per oz, on every market and stop fill (against you)
+    paper_commission_per_oz: float = 0.0  # per oz, each side
+    paper_swap_long_per_oz: float = 0.40  # USD cost per oz per night held long (17:00 New York rollover)
+    paper_swap_short_per_oz: float = 0.10  # cost per night held short; Wednesday counts 3 nights
+    paper_latency_seconds: float = 2.0  # an order fills at the first price seen at least this long after it
+    paper_tp_trade_through_usd: float = 0.10  # a take-profit needs price beyond it by this much, not a touch
+    paper_order_ttl_minutes: int = 30  # an unfilled entry order is cancelled after this
+    paper_signal_max_age_minutes: int = 20  # an approved decision older than this is not traded
+    paper_max_hold_hours: float = 72.0  # an open position is closed at market after this
+    paper_max_leverage: float = 10.0  # notional cap: equity x this
+    paper_min_qty_oz: float = 0.01
+
     # --- Risk Officer's deterministic rules ---
     paper_reference_equity: float = 10_000.0  # USD; sizes the example position until Phase 6
     risk_per_trade_pct: float = 1.0
