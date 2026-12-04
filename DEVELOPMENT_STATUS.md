@@ -72,11 +72,19 @@ Last updated: 2026-12-03 (UTC)
 
 **Display fixes:** the votes table said "(revised)" for an analyst that kept its view; it now says maintained, revised or withdrew. When no trade is proposed, the risk panel now says the veto had nothing to review, instead of "No veto or no-trade rule triggered" beside a Risk Officer rating "unacceptable".
 
+### Second real run (user's PC, 2026-12-04, after the fixes, with Claude)
+
+- All 7 debaters reassessed (all maintained their views); the token-budget defect is fixed on real data.
+- Claude: NO_TRADE at 50%. Weighted vote: NEUTRAL / WAIT (84% neutral, 16% bearish; score -0.10; disagreement 0.37).
+- Decision NO TRADE: the no-trade rule fired because data quality was "warning" (minimum "valid"). Recomputed: identical.
+- One debate turn on `gpt-5-mini` spent its whole 6,000-token allowance on reasoning and returned nothing; the router fell back to the local model, which answered (388 s). 1 of 87 calls; limit left unchanged.
+- **Real cost per run** (from the usage page): about $0.03 for the 9 reports, $0.04 for the debate and reassessment, $0.13 for Claude: **about $0.20**. Hourly while the market is open: about $4-5 a day.
+- Still to check: the transcript (no analyst arguing against its own position), and what the data-quality warning was. If such warnings are routine, the data-quality rule would block almost every trade.
+
 ### Not yet verified: please read
 
 - **No real run since the two fixes, and none with Claude yet.** The live test skips Claude; a scheduled or manually queued run includes it.
 - **No real vetoed proposal yet.** It needs a run whose decision is BUY or SELL and that breaks a risk rule.
-- **Cost per run** rises with the debate: about 9 + up to 16 debate + up to 7 reassessment calls. On `gpt-5-mini` I estimate $0.05-0.10 per run plus Claude's call (about $0.10); the live run will show the real figure.
 - **Debate quality** is unknown: validation guarantees real evidence ids and the right structure, not good arguments.
 - **Analyst accuracy and calibration** have no outcomes yet (Phase 7), so those weights are equal for everyone.
 
