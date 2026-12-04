@@ -5,6 +5,8 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import alerts, analysis, health, judge, market, paper, predictions, system
+from app.api.routes import settings as settings_routes
+from app.core import runtime
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security import require_api_key
@@ -45,10 +47,18 @@ async def lifespan(_: FastAPI):
     yield
 
 
+def _sync_runtime_settings() -> None:
+    """Apply settings changed from the dashboard (at most every few seconds; never fails a request)."""
+    runtime.sync()
+
+
+API_DEPS = [Depends(require_api_key), Depends(_sync_runtime_settings)]
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title="AI Trading Intelligence HQ", version="0.9.0", lifespan=lifespan)
+    app = FastAPI(title="AI Trading Intelligence HQ", version="0.10.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -56,13 +66,14 @@ def create_app() -> FastAPI:
         allow_headers=["X-API-Key", "Content-Type"],
     )
     app.include_router(health.router)
-    app.include_router(system.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(market.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(judge.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(analysis.api, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(paper.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(predictions.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
-    app.include_router(alerts.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
+    app.include_router(system.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(market.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(judge.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(analysis.api, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(paper.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(predictions.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(alerts.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(settings_routes.router, prefix="/api/v1", dependencies=API_DEPS)
     return app
 
 

@@ -146,6 +146,15 @@ docker compose down -v           # DESTROYS database and redis volumes
   record changes its vote weight; default 20), `PREDICTION_SETTLE_MINUTES`, `PREDICTION_WAIT_HOURS`.
 - "Not checked: no price stored near …" means the price history has a gap there (the PC was off or asleep).
 
+## Settings page
+
+- **Settings** in the sidebar. Risk limits, consensus thresholds, paper-trading costs and cost controls can be
+  changed there within fixed bounds; they apply from the next run or paper tick (no restart). "Reset" returns
+  to the `.env` value. Every change is listed under "Change history" (table `settings_changes`).
+- Everything else (trading mode, keys, providers, models, schedules) is shown read-only and changed in `.env`
+  followed by `docker compose up -d`.
+- API: `GET /api/v1/settings`, `PUT /api/v1/settings/{key}` with `{"value": ...}` or `{"reset": true}`.
+
 ## Alerts
 
 - Every minute the paper worker (`hq.alerts.scan`) runs the alert rules over stored data (no API calls) and

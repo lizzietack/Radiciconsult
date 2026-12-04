@@ -12,6 +12,7 @@ Last updated: 2026-12-04 (UTC)
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Started (2026-12-04): prediction accountability built**, tested in the sandbox with simulated prices. Calibration feeds the vote. Backtesting and historical comparisons not started. See "Phase 7" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). Dashboard notifications only. See "Alerts" below. |
+| Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
@@ -35,6 +36,50 @@ Last updated: 2026-12-04 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Settings page (built 2026-12-04, at the user's request)
+
+### Implemented
+
+- **Changeable from the dashboard, without a restart** (`app/core/runtime.py`): 28 settings in four groups.
+  - **Risk limits:** risk per trade, stop distance, minimum reward:risk, event blackout, lowest data quality,
+    whether the Risk Officer can veto.
+  - **Consensus engine:** the BUY/SELL and STRONG thresholds, Claude's confidence for STRONG, maximum
+    disagreement, minimum votes, critical-news relevance.
+  - **Paper trading costs and limits:** spread, slippage, commission, swaps, delay, target trade-through, order
+    expiry, decision age, maximum hold, leverage.
+  - **Analysis and cost control:** Claude calls per day, debate on/off, rounds and token budget.
+- **Each value has fixed bounds** checked on the server (plus: STRONG must be above the BUY/SELL threshold).
+  Anything not on the list cannot be changed from the browser: the trading mode, keys, providers, models and
+  schedules stay in `.env`. The page shows those read-only, keys only as "set" or "not set".
+- **The `.env` value stays the default.** A change is stored in `app_settings`; "Reset" returns to the `.env` value.
+- **Every change is recorded** in `settings_changes` (migration 0011, append-only): when, which setting, from,
+  to. Past decisions are unaffected: each consensus report and paper position already stores the settings it
+  was made with.
+- **How a change reaches the workers:** each process applies the stored changes before every task and API
+  request (at most every 5 s), so it takes effect from the next run or paper tick. If the database cannot be
+  read, the last values stay.
+- **Page layout:** editable groups and the change history on the left; safety, models, schedules, keys and live
+  provider status on the right; a link to the alert rules.
+
+### Tested (sandbox)
+
+| Test | Result |
+|---|---|
+| Unit: bounds, types, whole numbers, choices, the STRONG-above-threshold rule; only listed settings (not trading mode, keys, provider, database) can change; a change is used where the setting is read, and removing it restores the `.env` value | **11 passed** |
+| Real Postgres: change stored, applied (paper costs) and recorded; repeating it records nothing; reset restores `.env` and is recorded; a second process picks up the stored change; refused changes store nothing; stored unknown keys (e.g. `trading_mode`) are ignored; history cannot be edited or deleted | **5 passed** |
+| Whole backend suite | **314 passed** (35 skipped) |
+| Browser: real stack (real values; a change saved, shown as changed and in the history, then reset; trading mode → 404, out of range → 422, no origin → 403) and mocked UI (refusal shown, then saved) | **30 passed** (2 skipped) |
+| Rebuilt stack: a change made through the API is picked up by a worker container; tasks keep running with the per-task sync | **Pass** |
+
+### Not yet verified: please read
+
+- **Nothing has been changed on your PC yet.** Until you change something, every value is the `.env` value.
+- **Changes apply from the next run.** An analysis already running keeps the values it started with.
+- **The time a setting was in force is in the history, not on each decision.** To see what a specific decision
+  used, its stored inputs on the Consensus Centre remain the record.
 
 ---
 

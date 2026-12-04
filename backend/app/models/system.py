@@ -30,3 +30,17 @@ class AppSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class SettingChangeRow(Base):
+    """One change made from the dashboard to a runtime setting (append-only)."""
+
+    __tablename__ = "settings_changes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    key: Mapped[str] = mapped_column(String(64))
+    old_value: Mapped[dict] = mapped_column(JSONB)  # {"v": value}
+    new_value: Mapped[dict] = mapped_column(JSONB)
+    action: Mapped[str] = mapped_column(String(8))  # set | reset
+    source: Mapped[str] = mapped_column(String(32))

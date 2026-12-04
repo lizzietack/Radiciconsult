@@ -190,6 +190,9 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 * `alerts` *(append-only)* — id, created_at, occurred_at, rule, severity `info|warning|critical`, instrument, title, body, link, dedupe_key (unique: one alert per event), payload. There is no acknowledged_at column: "read" is one bookmark time in `app_settings` (`alerts.read_through`), so the history is never edited. Rule settings are in `app_settings` (`alerts.rules`); the last seen market structure per timeframe in `alerts.structure_state`.
 * Delivery is a `Channel` interface (`app/alerts/channels.py`). The dashboard is the only channel; Telegram and email would each be one class that sends a stored alert, with credentials from secrets.
 
+**Settings (as built, migration 0011)**
+* `settings_changes` *(append-only)* — id, changed_at, key, old_value, new_value, action `set|reset`, source. Current overrides of the dashboard-editable settings are in `app_settings` (`settings.overrides`); the `.env` value is the default. Each process applies them before every task and API request (`app/core/runtime.py`).
+
 **Cross-cutting**: `audit_log` *(immutable)* (actor, action, resource, ts, payload): not built.
 
 ---

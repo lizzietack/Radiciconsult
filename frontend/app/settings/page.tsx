@@ -1,5 +1,5 @@
-import { PlannedSection } from "@/components/PlannedSection";
+import { SettingsView } from "@/components/SettingsView";
 
 export default function Page() {
-  return <PlannedSection href="/settings" />;
+  return <SettingsView />;
 }

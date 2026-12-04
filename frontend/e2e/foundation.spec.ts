@@ -27,13 +27,6 @@ test("overview shows live backend health from the real stack", async ({ page }) 
   await expect(page.getByTestId("panel-ollama")).toContainText("host.docker.internal:11434");
 });
 
-test("unbuilt sections show no fabricated data", async ({ page }) => {
-  for (const path of ["/settings"]) {
-    await page.goto(path);
-    await expect(page.getByTestId("planned")).toContainText(/Phase \d/);
-  }
-});
-
 test("API key is not present in browser-delivered HTML or JS", async ({ page }) => {
   const key = process.env.E2E_FORBIDDEN_SECRET;
   test.skip(!key, "set E2E_FORBIDDEN_SECRET to the API key to run this check");

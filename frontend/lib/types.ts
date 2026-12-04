@@ -223,3 +223,21 @@ export type AlertRule = {
   params: Record<string, AlertParam>;
 };
 export type AlertRules = { rules: AlertRule[]; channels: { name: string; label: string; status: string }[]; enabled: boolean };
+
+export type SettingItem = {
+  key: string; group: string; label: string; help: string; kind: "number" | "int" | "bool" | "choice";
+  min: number | null; max: number | null; unit: string; choices: string[];
+  value: number | boolean | string; default: number | boolean | string; changed: boolean;
+};
+export type SettingChange = { id: string; changed_at: string; key: string; label: string; old: unknown; new: unknown; action: "set" | "reset"; source: string };
+export type SettingsData = {
+  groups: { key: string; label: string; items: SettingItem[] }[];
+  fixed: {
+    safety: { trading_mode: string; broker_execution: string };
+    data: { market_data_provider: string; data_sync_enabled: boolean; twelvedata_symbols: string[]; keys_set: Record<string, boolean> };
+    models: Record<string, unknown>;
+    schedules: Record<string, unknown>;
+    paper_account: { starting_balance: number; min_qty_oz: number };
+  };
+  history: SettingChange[];
+};

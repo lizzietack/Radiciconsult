@@ -3,7 +3,7 @@
 import logging
 import socket
 
-from celery.signals import worker_ready, worker_shutdown
+from celery.signals import task_prerun, worker_ready, worker_shutdown
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -40,3 +40,11 @@ def _ready(sender=None, **_):
 @worker_shutdown.connect
 def _shutdown(sender=None, **_):
     _record("worker_stopped")
+
+
+@task_prerun.connect
+def _apply_dashboard_settings(**_):
+    """Settings changed on the dashboard reach every task without a restart."""
+    from app.core import runtime
+
+    runtime.sync()
