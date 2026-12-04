@@ -1,4 +1,5 @@
 "use client";
+import { C } from "@/lib/theme";
 import {
   CandlestickSeries, ColorType, LineStyle, createChart, createSeriesMarkers,
   type IChartApi, type SeriesMarker, type UTCTimestamp,
@@ -25,9 +26,9 @@ export function decisionMarkers(candles: CandleSeries["candles"], decisions: Con
     const proposed = d.pre_veto_decision;
     const blocked = proposed !== d.decision;
     if (BUY.has(proposed)) {
-      out.push({ time, position: "belowBar", shape: "arrowUp", color: blocked ? "#eab308" : "#22c55e", text: blocked ? "BUY blocked" : d.decision.replace("_", " ") });
+      out.push({ time, position: "belowBar", shape: "arrowUp", color: blocked ? C.warn : C.bull, text: blocked ? "BUY blocked" : d.decision.replace("_", " ") });
     } else if (SELL.has(proposed)) {
-      out.push({ time, position: "aboveBar", shape: "arrowDown", color: blocked ? "#eab308" : "#ef4444", text: blocked ? "SELL blocked" : d.decision.replace("_", " ") });
+      out.push({ time, position: "aboveBar", shape: "arrowDown", color: blocked ? C.warn : C.bear, text: blocked ? "SELL blocked" : d.decision.replace("_", " ") });
     } else {
       out.push({ time, position: "aboveBar", shape: "circle", color: "#64748b", size: 0.5 });
     }
@@ -46,10 +47,10 @@ export function CandleChart({ series, plan, approved = false, decisions = [] }: 
     if (!el.current) return;
     const c = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#0b0f15" }, textColor: "#94a3b8" },
-      grid: { vertLines: { color: "#161c26" }, horzLines: { color: "#161c26" } },
-      timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#222a37" },
-      rightPriceScale: { borderColor: "#222a37" },
+      layout: { background: { type: ColorType.Solid, color: C.bg }, textColor: C.text, fontFamily: "Fira Code, ui-monospace, monospace", fontSize: 11 },
+      grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
+      timeScale: { timeVisible: true, secondsVisible: false, borderColor: C.border },
+      rightPriceScale: { borderColor: C.border },
     });
     chart.current = c;
     return () => { c.remove(); chart.current = null; };
@@ -59,7 +60,9 @@ export function CandleChart({ series, plan, approved = false, decisions = [] }: 
     const c = chart.current;
     if (!c) return;
     const s = c.addSeries(CandlestickSeries, {
-      upColor: "#22c55e", downColor: "#ef4444", wickUpColor: "#22c55e", wickDownColor: "#ef4444", borderVisible: false,
+      // Hollow up, filled down: direction does not depend on colour alone.
+      upColor: "rgba(0,0,0,0)", downColor: C.bear, borderVisible: true, borderUpColor: C.bull, borderDownColor: C.bear,
+      wickUpColor: C.bull, wickDownColor: C.bear,
     });
     s.setData(series.candles.map((k) => ({
       time: secs(k.ts) as UTCTimestamp, open: k.open, high: k.high, low: k.low, close: k.close,
@@ -69,9 +72,9 @@ export function CandleChart({ series, plan, approved = false, decisions = [] }: 
       const style = approved ? LineStyle.Solid : LineStyle.Dashed;
       const tag = approved ? "" : " (not approved)";
       s.createPriceLine({ price: plan.entry, color: "#cbd5e1", lineWidth: 1, lineStyle: style, axisLabelVisible: true, title: `entry${tag}` });
-      s.createPriceLine({ price: plan.stop, color: "#ef4444", lineWidth: 1, lineStyle: style, axisLabelVisible: true, title: "stop" });
+      s.createPriceLine({ price: plan.stop, color: C.bear, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title: "stop" });
       if (plan.target != null) {
-        s.createPriceLine({ price: plan.target, color: "#22c55e", lineWidth: 1, lineStyle: style, axisLabelVisible: true, title: "target" });
+        s.createPriceLine({ price: plan.target, color: C.bull, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title: "target" });
       }
     }
     const markers = createSeriesMarkers(s, decisionMarkers(series.candles, decisions));

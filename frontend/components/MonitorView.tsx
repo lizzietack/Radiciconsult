@@ -100,15 +100,15 @@ export function MonitorView() {
 
       <Panel title="Run history" testId="run-history">
         {runs.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500">
-                <tr className="[&>th]:whitespace-nowrap [&>th]:pr-3"><th className="py-1">Started</th><th>Trigger</th><th>Status</th><th>Min</th><th>Decision</th><th>Claude</th><th>Debate</th><th>Calls</th><th>Cost</th><th>Problems</th></tr>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                <tr><th>Started</th><th>Trigger</th><th>Status</th><th>Min</th><th>Decision</th><th>Claude</th><th>Debate</th><th>Calls</th><th>Cost</th><th>Problems</th></tr>
               </thead>
-              <tbody className="text-slate-300 [&_td]:pr-3 [&_td:not(:last-child)]:whitespace-nowrap">
+              <tbody className="text-slate-300 [&_td:not(:last-child)]:whitespace-nowrap">
                 {runs.map((r) => (
-                  <tr key={r.id} className="border-t border-ink-700 align-top">
-                    <td className="py-1 font-mono">{fmtTime(r.started_at)}</td>
+                  <tr key={r.id} className="align-top">
+                    <td className="font-mono">{fmtTime(r.started_at)}</td>
                     <td>{r.trigger}</td>
                     <td className={r.status === "completed" ? "" : "text-gold-400"}>{r.status}</td>
                     <td className="font-mono">{r.minutes ?? "—"}</td>

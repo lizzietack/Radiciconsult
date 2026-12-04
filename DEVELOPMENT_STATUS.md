@@ -13,6 +13,7 @@ Last updated: 2026-12-04 (UTC)
 | 7 Intelligence improvement | **Started (2026-12-04): prediction accountability built**, tested in the sandbox with simulated prices. Calibration feeds the vote. Backtesting and historical comparisons not started. See "Phase 7" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). Dashboard notifications only. See "Alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
+| Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
@@ -36,6 +37,35 @@ Last updated: 2026-12-04 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Dashboard redesign (2026-12-04, at the user's request)
+
+### Implemented
+- New look based on the ui-ux-pro-max skill's guidance for data-dense dark dashboards, keeping the gold accent.
+  The rules, tokens, contrast figures and deviations are in `docs/DESIGN.md`.
+- Grouped sidebar with icons (Markets, AI team, Trading, System), a drawer on phones and tablets, a sticky
+  header with the paper-only badge, clock and alert bell, and a "Skip to content" link.
+- Fira Sans and Fira Code (self-hosted), tabular figures for numbers, colour tokens shared by the pages and
+  the charts, hollow up and filled down candles, ▲/▼ next to every coloured direction.
+- Overview KPI row: gold price and change, team decision, paper equity, Claude's hit rate, unread alerts.
+  Each shows "—" with the reason when there is no real value.
+- Every page has a title; Paper Trading, Performance Analytics, Alerts and Settings had none. All tables,
+  buttons and fields use shared styles.
+- New frontend packages, pinned: `@fontsource/fira-sans` 5.3.0, `@fontsource/fira-code` 5.3.0,
+  `lucide-react` 1.73.0.
+
+### Tested (sandbox)
+- Every page screenshotted at 375, 768, 1024 and 1440 px against the real (empty) stack and checked for
+  horizontal page scroll: none. One overflow on Settings at 375 px was found and fixed.
+- Candle chart checked with mocked candles (UI only).
+- Browser tests: 30 passed, 2 skipped (the same two as before the redesign). TypeScript check clean.
+
+### Not yet verified: please read
+- Not yet seen on the user's PC with real prices, so the KPI row and chart have only been seen with empty
+  or mocked data.
+- No automated accessibility audit (e.g. axe) was run; contrast was measured by hand for the main text colours.
 
 ---
 

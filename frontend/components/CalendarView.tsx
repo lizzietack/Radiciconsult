@@ -1,4 +1,5 @@
 "use client";
+import { PageHeader } from "@/components/ui";
 import { useState } from "react";
 import type { EconEvent } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
@@ -11,13 +12,10 @@ export function CalendarView() {
   const ev = useApi<EconEvent[]>(`calendar?days_back=1&days_ahead=21&min_importance=${imp}`, 300_000);
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold">Economic Calendar</h1>
-        <p className="text-sm text-slate-400">
-          Finnhub calendar (exact times and forecasts, if your plan includes it) plus FRED&apos;s scheduled US release dates.
-          FRED gives dates only, shown as &quot;time TBC&quot;.
-        </p>
-      </div>
+      <PageHeader title="Economic Calendar">
+        Finnhub calendar (exact times and forecasts, if your plan includes it) plus FRED&apos;s scheduled US release dates.
+        FRED gives dates only, shown as &quot;time TBC&quot;.
+      </PageHeader>
       <div className="flex gap-1">
         {(["low", "medium", "high"] as const).map((l) => (
           <button key={l} onClick={() => setImp(l)} aria-pressed={imp === l}
@@ -25,12 +23,12 @@ export function CalendarView() {
         ))}
       </div>
       {ev.data && ev.data.length ? (
-        <table data-testid="calendar-table" className="w-full text-sm">
-          <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Time</th><th>Ctry</th><th>Event</th><th>Impact</th><th className="text-right">Actual</th><th className="text-right">Forecast</th><th className="text-right">Previous</th><th>Source</th></tr></thead>
+        <div className="tbl-scroll"><table data-testid="calendar-table" className="tbl text-[13px]">
+          <thead><tr><th>Time</th><th>Ctry</th><th>Event</th><th>Impact</th><th className="text-right">Actual</th><th className="text-right">Forecast</th><th className="text-right">Previous</th><th>Source</th></tr></thead>
           <tbody>
             {ev.data.map((e) => (
-              <tr key={e.id} className="border-t border-ink-800">
-                <td className="py-1 font-mono text-xs">{e.time_known ? fmtTime(e.scheduled_at) : `${e.scheduled_at.slice(0, 10)} · time TBC`}</td>
+              <tr key={e.id}>
+                <td className="font-mono text-xs">{e.time_known ? fmtTime(e.scheduled_at) : `${e.scheduled_at.slice(0, 10)} · time TBC`}</td>
                 <td>{e.country}</td><td>{e.event}</td>
                 <td className={IMP[e.importance] ?? ""}>{e.importance}</td>
                 {[e.actual, e.forecast, e.previous].map((v, i) => <td key={i} className="text-right font-mono">{v === null ? "—" : `${v}${e.unit ?? ""}`}</td>)}
@@ -38,7 +36,7 @@ export function CalendarView() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       ) : <p className="text-slate-500">{ev.loading ? "Loading…" : "No events stored. Configure FRED_API_KEY and/or FINNHUB_API_KEY in .env."}</p>}
     </div>
   );

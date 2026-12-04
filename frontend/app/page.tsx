@@ -1,14 +1,14 @@
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { Panel, Row, Status, Unavailable } from "@/components/ui";
+import { Kpi, PageHeader, Panel, Row, Status, Unavailable } from "@/components/ui";
 import { backendGet } from "@/lib/backend";
 import { fmtClock, fmtTime } from "@/lib/time";
 import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import { DataQuality } from "@/components/DataQuality";
-import { DecisionSummary } from "@/components/Decision";
+import { DECISION_CLS, DecisionSummary, decisionLabel } from "@/components/Decision";
 import { OpenPosition } from "@/components/PaperView";
 import { pnlCls, usd } from "@/lib/paper";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import type { PaperAccount, ConsensusLatest, EconEvent, JudgeLatest, AnalysisLatest, Monitor, ProviderStatus, Quote, Snapshot } from "@/lib/types";
+import type { Accuracy, AlertFeed, PaperAccount, ConsensusLatest, EconEvent, JudgeLatest, AnalysisLatest, Monitor, ProviderStatus, Quote, Snapshot } from "@/lib/types";
 
 type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
@@ -28,7 +28,7 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers, gold, providers, events, judge, team, decision, mon, snap, paper] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events, judge, team, decision, mon, snap, paper, acc, alerts] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
@@ -42,15 +42,63 @@ export default async function Overview() {
     backendGet<Monitor>("/api/v1/analysis/XAUUSD/monitor?limit=1"),
     backendGet<Snapshot>("/api/v1/market/snapshots/XAUUSD/latest"),
     backendGet<PaperAccount>("/api/v1/paper/account"),
+    backendGet<Accuracy>("/api/v1/predictions/XAUUSD/accuracy"),
+    backendGet<AlertFeed>("/api/v1/alerts?limit=1"),
   ]);
+  const q = gold.ok ? gold.data.quote : null;
+  const daily = gold.ok ? gold.data.daily : null;
+  const c = decision.ok ? decision.data.consensus : null;
+  const acct = paper.ok ? paper.data.account : null;
+  const cl = acc.ok ? acc.data.claude : null;
   const lastRun = mon.ok ? mon.data.runs[0] : undefined;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <AutoRefresh seconds={15} />
-      <div>
-        <h1 className="text-lg font-semibold">Overview</h1>
-        <p className="text-sm text-slate-400">The current decision, the analyst team, data quality and platform status.</p>
+      <PageHeader title="Overview">The current decision, the analyst team, data quality and platform status.</PageHeader>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" data-testid="kpis">
+        <Kpi
+          label="Gold · XAUUSD"
+          href="/gold"
+          testId="kpi-gold"
+          value={q ? q.mid.toFixed(2) : "—"}
+          sub={q && daily ? (
+            <span className={daily.change >= 0 ? "text-bull" : "text-bear"}>
+              {daily.change >= 0 ? "▲ +" : "▼ "}{daily.change.toFixed(2)} ({daily.change_pct.toFixed(2)}%) today
+            </span>
+          ) : q ? `as of ${fmtClock(q.ts)}` : "no price stored"}
+        />
+        <Kpi
+          label="Team decision"
+          href="/consensus"
+          testId="kpi-decision"
+          tone={c ? DECISION_CLS[c.decision] ?? "" : ""}
+          value={c ? decisionLabel(c.decision) : "—"}
+          sub={c ? `decided ${fmtClock(c.created_at)}` : decision.ok ? "no decision yet" : "unavailable"}
+        />
+        <Kpi
+          label="Paper equity"
+          href="/paper"
+          testId="kpi-equity"
+          value={acct ? usd(acct.equity) : "—"}
+          sub={acct ? <span className={pnlCls(acct.return_pct)}>{acct.return_pct > 0 ? "▲ +" : acct.return_pct < 0 ? "▼ " : ""}{acct.return_pct.toFixed(2)}% since start</span> : "unavailable"}
+        />
+        <Kpi
+          label="Claude's hit rate"
+          href="/performance"
+          testId="kpi-accuracy"
+          value={cl && cl.hit_rate_pct != null ? `${cl.hit_rate_pct.toFixed(0)}%` : "—"}
+          sub={cl ? (cl.scored ? `${cl.hits} of ${cl.scored} checked calls right` : "no call checked yet") : "unavailable"}
+        />
+        <Kpi
+          label="Unread alerts"
+          href="/alerts"
+          testId="kpi-alerts"
+          tone={alerts.ok && alerts.data.unread ? "text-gold-300" : ""}
+          value={alerts.ok ? String(alerts.data.unread) : "—"}
+          sub={alerts.ok ? (alerts.data.enabled ? "rules checked every minute" : "alert scanning is off") : "unavailable"}
+        />
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

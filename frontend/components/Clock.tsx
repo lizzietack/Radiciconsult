@@ -16,7 +16,12 @@ export function UtcAccraClock() {
   }, []);
   return (
     <div className="font-mono text-xs text-slate-400" suppressHydrationWarning>
-      {now ? <>Accra {fmt(now, "Africa/Accra")} · UTC {fmt(now, "UTC")}</> : "—"}
+      {now ? (
+        <>
+          <span className="text-slate-500">Accra</span> {fmt(now, "Africa/Accra")}
+          <span className="hidden md:inline"> <span className="text-ink-600">·</span> <span className="text-slate-500">UTC</span> {fmt(now, "UTC")}</span>
+        </>
+      ) : "—"}
     </div>
   );
 }

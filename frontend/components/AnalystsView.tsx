@@ -3,7 +3,7 @@ import { horizonLabel } from "@/lib/horizon";
 import { useState } from "react";
 import { JudgeCard } from "@/components/JudgeCard";
 import { MonitorView } from "@/components/MonitorView";
-import { Panel, Row } from "@/components/ui";
+import { PageHeader, Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { AnalysisLatest, AnalystReport, Cite, JudgeLatest } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -89,13 +89,10 @@ export function AnalystsView() {
   const risk = run?.risk ?? {};
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold">AI Analyst Team · XAUUSD</h1>
-        <p className="text-sm text-slate-400">
-          Seven specialists analyse the same verified data independently, the Risk Officer reviews them, the Chief
-          Strategist reports where they disagree. Disagreements go to the Debate Room; the decision is in the Consensus Centre.
-        </p>
-      </div>
+      <PageHeader title="AI Analyst Team · XAUUSD">
+        Seven specialists analyse the same verified data independently, the Risk Officer reviews them, the Chief
+        Strategist reports where they disagree. Disagreements go to the Debate Room; the decision is in the Consensus Centre.
+      </PageHeader>
 
       {!team.enabled && <p className="text-gold-400">The analyst team is turned off (ANALYST_TEAM_ENABLED=false).</p>}
       {team.roles.some((r) => !r.usable) && (
@@ -145,7 +142,7 @@ export function AnalystsView() {
           </div>
         </>
       )}
-      <h2 className="pt-2 text-sm font-semibold text-slate-300">Monitoring</h2>
+      <h2 className="border-t border-ink-700 pt-4 text-base font-semibold text-white">Monitoring</h2>
       <MonitorView />
       <p className="text-xs text-slate-500">Research for paper trading only. Not financial advice.</p>
     </div>

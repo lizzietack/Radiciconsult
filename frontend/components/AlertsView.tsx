@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Panel } from "@/components/ui";
+import { PageHeader, Panel } from "@/components/ui";
 import { SEVERITY_CLS, SEVERITY_ICON, send } from "@/lib/alerts";
 import { fmtTime } from "@/lib/time";
 import type { AlertFeed, AlertParam, AlertRule, AlertRules } from "@/lib/types";
@@ -21,7 +21,7 @@ function Feed({ rules }: { rules: AlertRule[] }) {
       <div className="mb-3 flex flex-wrap items-center gap-3 text-xs">
         <label className="flex items-center gap-2 text-slate-400">
           Show
-          <select value={rule} onChange={(e) => setRule(e.target.value)} className="rounded border border-ink-700 bg-ink-850 px-2 py-1 text-slate-200">
+          <select value={rule} onChange={(e) => setRule(e.target.value)} className="field">
             <option value="">all rules</option>
             {rules.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>
@@ -32,7 +32,7 @@ function Feed({ rules }: { rules: AlertRule[] }) {
       {feed.data?.items.length ? (
         <ul className="space-y-2">
           {feed.data.items.map((a) => (
-            <li key={a.id} className={`flex gap-3 rounded border p-2 ${a.unread ? "border-ink-600 bg-ink-850" : "border-ink-800"}`}>
+            <li key={a.id} className={`flex gap-3 rounded-md border p-3 ${a.unread ? "border-ink-600 bg-ink-850" : "border-ink-800"}`}>
               <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${SEVERITY_CLS[a.severity]}`} aria-label={a.severity}>
                 {SEVERITY_ICON[a.severity]}
               </span>
@@ -71,7 +71,7 @@ function ParamInput({ name, p, value, onChange }: { name: string; p: AlertParam;
     return (
       <label htmlFor={id} className="flex items-center justify-between gap-2 text-xs text-slate-400">
         {p.label}
-        <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} className="rounded border border-ink-700 bg-ink-850 px-2 py-1 text-slate-200">
+        <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} className="field">
           {p.choices.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </label>
@@ -103,7 +103,7 @@ function ParamInput({ name, p, value, onChange }: { name: string; p: AlertParam;
         step={p.kind === "int" ? 1 : "any"}
         value={value == null ? "" : String(value)}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-        className="w-24 rounded border border-ink-700 bg-ink-850 px-2 py-1 text-right font-mono text-slate-200"
+        className="field w-24 text-right font-mono"
       />
     </label>
   );
@@ -132,7 +132,7 @@ function RuleCard({ rule, onSaved }: { rule: AlertRule; onSaved: () => void }) {
   }
 
   return (
-    <div className="rounded border border-ink-700 bg-ink-850 p-3" data-testid={`rule-${rule.key}`}>
+    <div className="rounded-md border border-ink-700 bg-ink-850 p-3" data-testid={`rule-${rule.key}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="text-sm font-medium text-slate-200">{rule.label}</div>
@@ -152,11 +152,11 @@ function RuleCard({ rule, onSaved }: { rule: AlertRule; onSaved: () => void }) {
               type="button"
               disabled={!dirty || busy}
               onClick={() => save(Object.fromEntries(params.map(([n]) => [n, draft[n]])))}
-              className="rounded border border-gold-500/50 px-2 py-0.5 text-xs text-gold-400 disabled:opacity-40"
+              className="btn"
             >
               Save
             </button>
-            {dirty && <button type="button" onClick={() => setDraft(rule.settings)} className="text-xs text-slate-500 hover:underline">Undo</button>}
+            {dirty && <button type="button" onClick={() => setDraft(rule.settings)} className="btn-ghost">Undo</button>}
           </div>
         </div>
       )}
@@ -170,14 +170,14 @@ export function AlertsView() {
   if (!r.data) return <Panel title="Alerts"><p className="text-slate-500">{r.loading ? "Loading…" : `Unavailable (${r.error})`}</p></Panel>;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-400">
+      <PageHeader title="Alerts">
         The rules below are checked every minute against stored data (prices, news, the calendar, the team&apos;s decisions and the
         paper account). Each event raises one alert, shown in the bell at the top right and kept here.
-      </p>
+      </PageHeader>
       {!r.data.enabled && (
-        <p className="rounded border border-gold-500/40 bg-gold-500/10 p-2 text-sm text-gold-400">Alert scanning is switched off (ALERTS_ENABLED=false).</p>
+        <p className="rounded-md border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-sm text-gold-300">Alert scanning is switched off (ALERTS_ENABLED=false).</p>
       )}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Feed rules={r.data.rules} />
         <div className="space-y-4">
           <Panel title="Rules" testId="alerts-rules">

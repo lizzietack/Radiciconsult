@@ -1,5 +1,5 @@
 "use client";
-import { Panel, Row } from "@/components/ui";
+import { Kpi, Panel, Row } from "@/components/ui";
 import { horizonLabel } from "@/lib/horizon";
 import { fmtTime } from "@/lib/time";
 import type { AccStats, Accuracy } from "@/lib/types";
@@ -14,13 +14,7 @@ const pct = (s: { hit_rate_pct: number | null; scored: number }) => (s.hit_rate_
 const dirSym = (d: string) => (d === "bullish" ? "▲ bullish" : d === "bearish" ? "▼ bearish" : "• neutral");
 
 function Tile({ label, s, note }: { label: string; s: AccStats; note?: string }) {
-  return (
-    <div className="rounded border border-ink-700 bg-ink-850 p-3">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-mono text-lg">{pct(s)}</div>
-      <div className="text-[11px] text-slate-500">{s.scored ? `${s.hits} right of ${s.scored} checked` : "none checked yet"}{note ? ` · ${note}` : ""}</div>
-    </div>
-  );
+  return <Kpi label={label} value={pct(s)} sub={`${s.scored ? `${s.hits} right of ${s.scored} checked` : "none checked yet"}${note ? ` · ${note}` : ""}`} />;
 }
 
 /** Judgements checked against the market at the end of their horizon. */
@@ -33,8 +27,8 @@ export function AccuracyView() {
   return (
     <div className="space-y-4" data-testid="accuracy">
       <div>
-        <h2 className="text-base font-semibold">Prediction accuracy</h2>
-        <p className="text-sm text-slate-400">
+        <h2 className="text-base font-semibold text-white">Prediction accuracy</h2>
+        <p className="mt-1 max-w-4xl text-[13px] leading-relaxed text-slate-400">
           Every judgement states a horizon (4 hours, 1 day, 3 days or 1 week). When it ends, the call is checked against the real price.
           A move smaller than half the average hourly range counts as no move: bullish is right only on a real rise, bearish on a real
           fall, neutral only if the price stayed in that band. Results are stored once and never changed.
@@ -56,14 +50,14 @@ export function AccuracyView() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Analysts (final view per run)" testId="accuracy-analysts">
           {roles.length ? (
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500"><tr className="[&>th]:pr-3"><th className="py-1">Analyst</th><th>Checked</th><th>Right</th><th>Brier</th><th>Counts in the vote</th></tr></thead>
+            <div className="tbl-scroll"><table className="tbl">
+              <thead><tr><th>Analyst</th><th>Checked</th><th>Right</th><th>Brier</th><th>Counts in the vote</th></tr></thead>
               <tbody className="text-slate-300">
                 {roles.map((r) => {
                   const s = analysts[r];
                   return (
-                    <tr key={r} className="border-t border-ink-700 [&>td]:pr-3">
-                      <td className="py-1">{ROLE[r] ?? r}</td>
+                    <tr key={r}>
+                      <td>{ROLE[r] ?? r}</td>
                       <td className="font-mono">{s.scored}</td>
                       <td className="font-mono">{pct(s)}</td>
                       <td className="font-mono">{s.brier ?? "—"}</td>
@@ -72,7 +66,7 @@ export function AccuracyView() {
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
           ) : <p className="text-slate-500">No analyst view has reached the end of its horizon yet.</p>}
           <p className="mt-2 text-xs text-slate-500">
             Once an analyst has {min} checked views, its record changes its vote weight (accuracy, and calibration from the Brier score: 0 is
@@ -95,15 +89,15 @@ export function AccuracyView() {
 
       <Panel title="Recent checks" testId="accuracy-recent">
         {recent.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500">
-                <tr className="[&>th]:whitespace-nowrap [&>th]:pr-3"><th className="py-1">Checked at</th><th>Who</th><th>Call</th><th>Horizon</th><th>Price then → at check</th><th>Move (no-move band)</th><th>Result</th></tr>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                <tr><th>Checked at</th><th>Who</th><th>Call</th><th>Horizon</th><th>Price then → at check</th><th>Move (no-move band)</th><th>Result</th></tr>
               </thead>
-              <tbody className="text-slate-300 [&_td]:pr-3 [&_td:not(:last-child)]:whitespace-nowrap">
+              <tbody className="text-slate-300 [&_td:not(:last-child)]:whitespace-nowrap">
                 {recent.map((o) => (
-                  <tr key={o.id} className="border-t border-ink-700 align-top">
-                    <td className="py-1 font-mono">{fmtTime(o.check_at)}</td>
+                  <tr key={o.id} className="align-top">
+                    <td className="font-mono">{fmtTime(o.check_at)}</td>
                     <td>{o.kind === "analyst" ? `${ROLE[o.role ?? ""] ?? o.role}${o.stage === "revised" ? " (revised)" : ""}` : WHO[o.kind]}{o.kind === "team" ? (o.approved ? " · approved" : " · vetoed/blocked") : ""}</td>
                     <td>{dirSym(o.direction)}{o.confidence != null ? ` ${o.confidence}%` : ""}</td>
                     <td>{horizonLabel(o.horizon)}</td>

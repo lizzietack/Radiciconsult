@@ -1,8 +1,9 @@
 "use client";
+import { C } from "@/lib/theme";
 import { ColorType, LineSeries, LineType, createChart, type UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import { EXIT_LABEL, pnlCls, usd } from "@/lib/paper";
-import { Panel, Row } from "@/components/ui";
+import { Kpi, Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { PaperPerformance } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -21,10 +22,10 @@ function StepChart({ rows, color, testId, suffix = "" }: { rows: { at: string; v
     if (!el.current) return;
     const c = createChart(el.current, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: "#0b0f15" }, textColor: "#94a3b8" },
-      grid: { vertLines: { visible: false }, horzLines: { color: "#161c26" } },
-      timeScale: { timeVisible: true, secondsVisible: false, borderColor: "#222a37" },
-      rightPriceScale: { borderColor: "#222a37" },
+      layout: { background: { type: ColorType.Solid, color: C.bg }, textColor: C.text, fontFamily: "Fira Code, ui-monospace, monospace", fontSize: 11 },
+      grid: { vertLines: { visible: false }, horzLines: { color: C.grid } },
+      timeScale: { timeVisible: true, secondsVisible: false, borderColor: C.border },
+      rightPriceScale: { borderColor: C.border },
       localization: { priceFormatter: (p: number) => `${p.toFixed(2)}${suffix}` },
     });
     const s = c.addSeries(LineSeries, { color, lineWidth: 2, lineType: LineType.WithSteps, priceLineVisible: false });
@@ -36,13 +37,7 @@ function StepChart({ rows, color, testId, suffix = "" }: { rows: { at: string; v
 }
 
 function Tile({ label, value, cls = "", note }: { label: string; value: string; cls?: string; note?: string }) {
-  return (
-    <div className="rounded border border-ink-700 bg-ink-850 p-3">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className={`mt-1 font-mono text-lg ${cls}`}>{value}</div>
-      {note && <div className="text-[11px] text-slate-500">{note}</div>}
-    </div>
-  );
+  return <Kpi label={label} value={value} tone={cls} sub={note} />;
 }
 
 export function PerformanceView() {
@@ -53,7 +48,7 @@ export function PerformanceView() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-400">
+      <p className="text-[13px] text-slate-400">
         Results of the simulated paper account since {fmtTime(since)}, after spread, slippage, commission and financing.
       </p>
 
@@ -77,10 +72,10 @@ export function PerformanceView() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Equity (USD, closed trades)" testId="perf-equity">
-            <StepChart rows={equity_curve.map((p) => ({ at: p.at, v: p.equity }))} color="#d4a937" testId="equity-chart" />
+            <StepChart rows={equity_curve.map((p) => ({ at: p.at, v: p.equity }))} color={C.gold} testId="equity-chart" />
           </Panel>
           <Panel title="Drawdown from peak (%)" testId="perf-drawdown">
-            <StepChart rows={dd.series.map((p) => ({ at: p.at, v: -p.drawdown_pct }))} color="#ef4444" testId="drawdown-chart" suffix="%" />
+            <StepChart rows={dd.series.map((p) => ({ at: p.at, v: -p.drawdown_pct }))} color={C.bear} testId="drawdown-chart" suffix="%" />
           </Panel>
         </div>
       )}

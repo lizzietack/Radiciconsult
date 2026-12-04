@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Panel, Row } from "@/components/ui";
+import { PageHeader, Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { AnalystReport, ConsensusLatest, DebateMessage, RunWithDebate } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -70,13 +70,10 @@ export function DebateView() {
   const skipped = (d.reassessment ?? []).filter((r) => !r.ok);
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold">Debate Room · XAUUSD</h1>
-        <p className="text-sm text-slate-400">
-          When the analysts disagree, they challenge one another with specific evidence, answer the challenges, and then each
-          one maintains, revises or withdraws its view. Original reports are kept unchanged beside the revisions.
-        </p>
-      </div>
+      <PageHeader title="Debate Room · XAUUSD">
+        When the analysts disagree, they challenge one another with specific evidence, answer the challenges, and then each
+        one maintains, revises or withdraws its view. Original reports are kept unchanged beside the revisions.
+      </PageHeader>
       {!run ? (
         <Panel title="Debate" testId="no-debate"><p className="text-slate-500">No debated run yet. Runs from before the Phase 4 update had no debate or decision; the next run (scheduled, or the live test) will appear here.</p></Panel>
       ) : (

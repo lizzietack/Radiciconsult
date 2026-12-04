@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import { Panel, Row } from "@/components/ui";
+import { PageHeader, Panel, Row } from "@/components/ui";
 import { send } from "@/lib/alerts";
 import { fmtTime } from "@/lib/time";
 import type { ProviderStatus, SettingItem, SettingsData } from "@/lib/types";
@@ -38,7 +38,7 @@ function SettingRow({ it, onSaved }: { it: SettingItem; onSaved: () => void }) {
     input = <input id={id} type="checkbox" role="switch" checked={Boolean(draft)} onChange={(e) => setDraft(e.target.checked)} />;
   else if (it.kind === "choice")
     input = (
-      <select id={id} value={String(draft)} onChange={(e) => setDraft(e.target.value)} className="rounded border border-ink-700 bg-ink-850 px-2 py-1 text-slate-200">
+      <select id={id} value={String(draft)} onChange={(e) => setDraft(e.target.value)} className="field">
         {it.choices.map((c) => <option key={c} value={c}>{c}</option>)}
       </select>
     );
@@ -52,7 +52,7 @@ function SettingRow({ it, onSaved }: { it: SettingItem; onSaved: () => void }) {
         step={it.kind === "int" ? 1 : "any"}
         value={draft == null ? "" : String(draft)}
         onChange={(e) => setDraft(e.target.value === "" ? null : Number(e.target.value))}
-        className="w-24 rounded border border-ink-700 bg-ink-850 px-2 py-1 text-right font-mono text-slate-200"
+        className="field w-24 text-right font-mono"
       />
     );
 
@@ -61,18 +61,18 @@ function SettingRow({ it, onSaved }: { it: SettingItem; onSaved: () => void }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label htmlFor={id} className="min-w-0 flex-1 text-slate-200">
           {it.label}
-          {it.changed && <span className="ml-2 rounded border border-gold-500/40 px-1 text-[10px] uppercase text-gold-400">changed</span>}
+          {it.changed && <span className="chip ml-2 border-gold-500/40 text-gold-400">changed</span>}
         </label>
         <span className="flex items-center gap-1">
           {input}
           {it.unit && it.kind !== "bool" && <span className="text-xs text-slate-500">{it.unit}</span>}
         </span>
         <span className="flex gap-2 text-xs">
-          <button type="button" disabled={!dirty || busy} onClick={() => save({ value: draft })} className="rounded border border-gold-500/50 px-2 py-0.5 text-gold-400 disabled:opacity-40">
+          <button type="button" disabled={!dirty || busy} onClick={() => save({ value: draft })} className="btn">
             Save
           </button>
           {it.changed && (
-            <button type="button" disabled={busy} onClick={() => save({ reset: true })} className="text-slate-400 hover:underline">
+            <button type="button" disabled={busy} onClick={() => save({ reset: true })} className="btn-ghost">
               Reset
             </button>
           )}
@@ -137,12 +137,12 @@ export function SettingsView() {
   const { groups, fixed, history } = s.data;
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-400">
+      <PageHeader title="Settings">
         The values on the left can be changed here and apply from the next run or paper tick, without a restart. Each change is
         recorded below, and every past decision keeps the settings it was made with. Everything on the right is set in{" "}
         <code className="text-slate-300">.env</code> and needs <code className="text-slate-300">docker compose up -d</code> to change.
-      </p>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      </PageHeader>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-4">
           {groups.map((g) => (
             <Panel key={g.key} title={g.label} testId={`settings-group-${g.key}`}>
@@ -151,13 +151,13 @@ export function SettingsView() {
           ))}
           <Panel title="Change history" testId="settings-history">
             {history.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="text-slate-500"><tr className="[&>th]:pr-3"><th className="py-1">When</th><th>Setting</th><th>From</th><th>To</th><th /></tr></thead>
+              <div className="tbl-scroll">
+                <table className="tbl">
+                  <thead><tr><th>When</th><th>Setting</th><th>From</th><th>To</th><th /></tr></thead>
                   <tbody className="text-slate-300">
                     {history.map((h) => (
-                      <tr key={h.id} className="border-t border-ink-700 [&>td]:pr-3">
-                        <td className="whitespace-nowrap py-1 font-mono">{fmtTime(h.changed_at)}</td>
+                      <tr key={h.id}>
+                        <td className="whitespace-nowrap font-mono">{fmtTime(h.changed_at)}</td>
                         <td>{h.label}</td>
                         <td className="font-mono">{show(h.old)}</td>
                         <td className="font-mono">{show(h.new)}</td>

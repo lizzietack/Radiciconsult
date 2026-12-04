@@ -1,6 +1,6 @@
 "use client";
 import { DECISION_CLS, decisionLabel } from "@/components/Decision";
-import { Panel, Row } from "@/components/ui";
+import { PageHeader, Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { PaperAccount, PaperOrder, PaperPosition } from "@/lib/types";
 import { EXIT_LABEL, pnlCls, px, usd } from "@/lib/paper";
@@ -41,12 +41,12 @@ export function PaperView() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-400">
+      <PageHeader title="Paper Trading">
         A simulated account. It acts only on decisions the Consensus Centre <strong>approved</strong>, fills them on stored prices with
         spread, slippage and delay, and never sends anything to a broker. The AI recommendations themselves stay in the Consensus Centre;
         this page shows what the simulated account actually did.
-      </p>
-      {!enabled && <p className="rounded border border-gold-500/40 bg-gold-500/10 p-2 text-sm text-gold-400">Paper trading is switched off (PAPER_TRADING_ENABLED=false).</p>}
+      </PageHeader>
+      {!enabled && <p className="rounded-md border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-sm text-gold-300">Paper trading is switched off (PAPER_TRADING_ENABLED=false).</p>}
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Account" testId="paper-account">
           <Row k="starting balance" v={usd(a.starting_balance)} />
@@ -64,15 +64,15 @@ export function PaperView() {
 
       <Panel title="Orders" testId="paper-orders">
         {orders.data?.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500">
-                <tr className="[&>th]:whitespace-nowrap [&>th]:pr-3"><th className="py-1">Sent</th><th>Decision</th><th>Order</th><th>Status</th><th>Filled</th><th>Price</th><th>Qty</th><th>Spread + slip</th><th>Reason</th></tr>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                <tr><th>Sent</th><th>Decision</th><th>Order</th><th>Status</th><th>Filled</th><th>Price</th><th>Qty</th><th>Spread + slip</th><th>Reason</th></tr>
               </thead>
-              <tbody className="text-slate-300 [&_td]:pr-3 [&_td:not(:last-child)]:whitespace-nowrap">
+              <tbody className="text-slate-300 [&_td:not(:last-child)]:whitespace-nowrap">
                 {orders.data.map((o) => (
-                  <tr key={o.id} className="border-t border-ink-700 align-top">
-                    <td className="py-1 font-mono">{fmtTime(o.requested_at)}</td>
+                  <tr key={o.id} className="align-top">
+                    <td className="font-mono">{fmtTime(o.requested_at)}</td>
                     <td className={DECISION_CLS[o.decision ?? ""] ?? ""}>{o.purpose === "close" ? "—" : decisionLabel(o.decision)}</td>
                     <td>{o.side} to {o.purpose}</td>
                     <td><OrderStatus o={o} /></td>
@@ -92,15 +92,15 @@ export function PaperView() {
 
       <Panel title="Closed trades" testId="paper-closed">
         {closed.data?.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="text-slate-500">
-                <tr className="[&>th]:whitespace-nowrap [&>th]:pr-3"><th className="py-1">Closed</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Why</th><th>Gross</th><th>Costs</th><th>Net</th><th>R</th></tr>
+          <div className="tbl-scroll">
+            <table className="tbl">
+              <thead>
+                <tr><th>Closed</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>Why</th><th>Gross</th><th>Costs</th><th>Net</th><th>R</th></tr>
               </thead>
-              <tbody className="text-slate-300 [&_td]:whitespace-nowrap [&_td]:pr-3">
+              <tbody className="text-slate-300 [&_td]:whitespace-nowrap">
                 {closed.data.map((p) => (
-                  <tr key={p.id} className="border-t border-ink-700">
-                    <td className="py-1 font-mono">{fmtTime(p.closed_at)}</td>
+                  <tr key={p.id}>
+                    <td className="font-mono">{fmtTime(p.closed_at)}</td>
                     <td className={p.side === "long" ? "text-bull" : "text-bear"}>{p.side}</td>
                     <td className="font-mono">{p.qty.toFixed(2)}</td>
                     <td className="font-mono">{px(p.entry_price)}</td>

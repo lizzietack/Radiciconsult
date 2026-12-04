@@ -1,6 +1,6 @@
 "use client";
 import { horizonWithCheck } from "@/lib/horizon";
-import { Panel, Row } from "@/components/ui";
+import { PageHeader, Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { Consensus, ConsensusHistoryItem, ConsensusLatest, Verification } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -63,14 +63,11 @@ export function ConsensusView() {
   const afterDebate = Object.fromEntries((run?.revised ?? []).map((r) => [r.role, VERB[r.extra.decision] ?? r.extra.decision]));
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold">Consensus Centre · XAUUSD</h1>
-        <p className="text-sm text-slate-400">
-          Claude decides the direction; the weighted team vote grades it and cross-checks it; fixed rules can force
-          no trade; and the Risk Officer&apos;s veto blocks any proposal that breaks the risk limits. Every number below can be
-          recomputed from what was stored.
-        </p>
-      </div>
+      <PageHeader title="Consensus Centre · XAUUSD">
+        Claude decides the direction; the weighted team vote grades it and cross-checks it; fixed rules can force
+        no trade; and the Risk Officer&apos;s veto blocks any proposal that breaks the risk limits. Every number below can be
+        recomputed from what was stored.
+      </PageHeader>
       {!c ? (
         <Panel title="Decision" testId="no-consensus"><p className="text-slate-500">No decision yet. One is made at the end of every analyst run; runs from before the Phase 4 update have none, so the first appears after the next run.</p></Panel>
       ) : (
@@ -150,17 +147,17 @@ export function ConsensusView() {
           </div>
 
           <Panel title="Votes and weights" testId="votes">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-slate-500">
-                  <tr><th className="py-1">Analyst</th><th>Before debate</th><th>Final</th><th>Conf.</th><th>Accuracy</th><th>Calibration</th><th>Evidence</th><th>Freshness</th><th>Timeframe</th><th>Weight</th><th>Shared facts</th></tr>
+            <div className="tbl-scroll">
+              <table className="tbl">
+                <thead>
+                  <tr><th>Analyst</th><th>Before debate</th><th>Final</th><th>Conf.</th><th>Accuracy</th><th>Calibration</th><th>Evidence</th><th>Freshness</th><th>Timeframe</th><th>Weight</th><th>Shared facts</th></tr>
                 </thead>
                 <tbody className="font-mono text-slate-300">
                   {c.votes.map((v) => {
                     const k = v.components;
                     return (
-                      <tr key={v.role} className="border-t border-ink-700">
-                        <td className="py-1 font-sans">{v.role}</td>
+                      <tr key={v.role}>
+                        <td className="font-sans">{v.role}</td>
                         <td>{v.original_direction}</td>
                         <td>{v.direction}{v.stage === "revised" ? ` (${afterDebate[v.role] ?? "reassessed"})` : ""}</td>
                         <td>{v.confidence ?? "—"}</td>
@@ -187,19 +184,19 @@ export function ConsensusView() {
 
       <Panel title="Consensus changes" testId="history">
         {h.data?.length ? (
-          <table className="w-full text-left text-xs">
-            <thead className="text-slate-500"><tr><th className="py-1">Time</th><th>Decision</th><th>Proposed</th><th>Claude</th><th>Score</th><th>Disagreement</th><th>Risk</th></tr></thead>
+          <div className="tbl-scroll"><table className="tbl">
+            <thead><tr><th>Time</th><th>Decision</th><th>Proposed</th><th>Claude</th><th>Score</th><th>Disagreement</th><th>Risk</th></tr></thead>
             <tbody className="text-slate-300">
               {h.data.map((x) => (
-                <tr key={x.id} className="border-t border-ink-700">
-                  <td className="py-1">{fmtTime(x.created_at)}{x.changed && <span className="ml-1 rounded bg-ink-700 px-1 text-[10px] text-gold-400">changed</span>}</td>
+                <tr key={x.id}>
+                  <td>{fmtTime(x.created_at)}{x.changed && <span className="ml-1 rounded bg-ink-700 px-1 text-[10px] text-gold-400">changed</span>}</td>
                   <td className={DECISION_CLS[x.decision] ?? ""}>{label(x.decision)}</td>
                   <td>{label(x.pre_veto_decision)}</td><td>{x.judge_direction ?? "—"}</td>
                   <td className="font-mono">{num(x.weighted_score)}</td><td className="font-mono">{num(x.disagreement)}</td><td>{x.risk_status.replaceAll("_", " ")}</td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         ) : <p className="text-slate-500">{h.loading ? "loading…" : "No decisions yet."}</p>}
       </Panel>
       <p className="text-xs text-slate-500">Research for paper trading only. Not financial advice.</p>

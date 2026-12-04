@@ -1,4 +1,5 @@
 "use client";
+import { PageHeader } from "@/components/ui";
 import { useState } from "react";
 import type { News } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
@@ -11,13 +12,10 @@ export function NewsView() {
   const news = useApi<News[]>(`news?limit=100${topic === "all" ? "" : `&topic=${topic}`}`, 60_000);
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-lg font-semibold">News Intelligence</h1>
-        <p className="text-sm text-slate-400">
-          Finnhub market news, de-duplicated, each with its source link and publication time. Topic tags come from a keyword
-          heuristic and are not an impact assessment.
-        </p>
-      </div>
+      <PageHeader title="News Intelligence">
+        Finnhub market news, de-duplicated, each with its source link and publication time. Topic tags come from a keyword
+        heuristic and are not an impact assessment.
+      </PageHeader>
       <div className="flex flex-wrap gap-1">
         {TOPICS.map((t) => (
           <button key={t} onClick={() => setTopic(t)} aria-pressed={topic === t}

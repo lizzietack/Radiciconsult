@@ -4,7 +4,7 @@ import { CandleChart } from "@/components/CandleChart";
 import { DataQuality } from "@/components/DataQuality";
 import { JudgeCard } from "@/components/JudgeCard";
 import { DecisionSummary } from "@/components/Decision";
-import { Panel, Row, Status } from "@/components/ui";
+import { PageHeader, Panel, Row, Status } from "@/components/ui";
 import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import type { CandleSeries, ConsensusHistoryItem, ConsensusLatest, JudgeLatest, EconEvent, Macro, ProviderStatus, Quote, Snapshot } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
@@ -33,39 +33,40 @@ export function GoldView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold">Gold Intelligence · XAUUSD</h1>
-          <p data-testid="price-source" className="text-sm text-slate-400">
-            Source: {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}. Times in UTC = Africa/Accra.
-          </p>
-        </div>
-        <div data-testid="price-header" className="text-right font-mono">
-          {q ? (
-            <>
-              <div className="text-2xl text-white">{q.mid.toFixed(2)}</div>
-              <div className="text-xs text-slate-400">
-                {q.quote_type === "last" ? <>last price · spread {fmtSpread(q, 2)}</> : <>bid {q.bid.toFixed(2)} · ask {q.ask.toFixed(2)} · spread {fmtSpread(q, 2)}</>}
-              </div>
-              {d && <div className={`text-xs ${d.change >= 0 ? "text-bull" : "text-bear"}`}>{d.change >= 0 ? "+" : ""}{d.change.toFixed(2)} ({d.change_pct.toFixed(2)}%) today</div>}
-              <div className="text-xs text-slate-500">as of {fmtTime(q.ts)}</div>
-            </>
-          ) : (
-            <span className="text-sm text-slate-500">{summary.loading ? "loading…" : `No price yet: configure ${PROVIDER_KEY[src ?? "twelvedata"] ?? "the market data key"} in .env`}</span>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title="Gold Intelligence · XAUUSD"
+        actions={
+          <div data-testid="price-header" className="text-right font-mono tabular">
+            {q ? (
+              <>
+                <div className="text-2xl font-medium text-white">{q.mid.toFixed(2)}</div>
+                <div className="text-xs text-slate-400">
+                  {q.quote_type === "last" ? <>last price · spread {fmtSpread(q, 2)}</> : <>bid {q.bid.toFixed(2)} · ask {q.ask.toFixed(2)} · spread {fmtSpread(q, 2)}</>}
+                </div>
+                {d && <div className={`text-xs ${d.change >= 0 ? "text-bull" : "text-bear"}`}>{d.change >= 0 ? "▲ +" : "▼ "}{d.change.toFixed(2)} ({d.change_pct.toFixed(2)}%) today</div>}
+                <div className="text-xs text-slate-500">as of {fmtTime(q.ts)}</div>
+              </>
+            ) : (
+              <span className="text-sm text-slate-500">{summary.loading ? "loading…" : `No price yet: configure ${PROVIDER_KEY[src ?? "twelvedata"] ?? "the market data key"} in .env`}</span>
+            )}
+          </div>
+        }
+      >
+        <p data-testid="price-source">
+          Source: {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}. Times in UTC = Africa/Accra.
+        </p>
+      </PageHeader>
 
-      <div role="tablist" aria-label="Timeframe" className="flex gap-1">
+      <div role="tablist" aria-label="Timeframe" className="flex flex-wrap gap-1">
         {TFS.map((t) => (
           <button key={t} role="tab" aria-selected={tf === t} onClick={() => setTf(t)}
-            className={`rounded px-2.5 py-1 font-mono text-xs ${tf === t ? "bg-gold-500 text-ink-950" : "bg-ink-800 text-slate-300 hover:bg-ink-700"}`}>
+            className={`min-h-8 rounded-md px-3 font-mono text-xs transition-colors ${tf === t ? "bg-gold-500 font-medium text-ink-950" : "bg-ink-800 text-slate-300 hover:bg-ink-700 hover:text-white"}`}>
             {t}
           </button>
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Panel title={`XAUUSD ${tf}`} testId="panel-chart">
           {candles.data && candles.data.candles.length > 0 ? (
             <>

@@ -1,6 +1,63 @@
+/* Fonts are bundled (no request to Google at runtime). Latin subset only. */
+@import "@fontsource/fira-sans/latin-400.css";
+@import "@fontsource/fira-sans/latin-500.css";
+@import "@fontsource/fira-sans/latin-600.css";
+@import "@fontsource/fira-code/latin-400.css";
+@import "@fontsource/fira-code/latin-500.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
-body { @apply bg-ink-950 text-slate-200 antialiased; }
+/* Design tokens (RGB channels so Tailwind opacity modifiers work). Dark only: see docs/DESIGN.md. */
+:root {
+  color-scheme: dark;
+  --ink-950: 2 6 23;      /* page background  #020617 */
+  --ink-900: 14 18 35;    /* panels, sidebar  #0e1223 */
+  --ink-850: 20 26 46;    /* tiles inside panels #141a2e */
+  --ink-800: 28 35 59;    /* hover, active    #1c233b */
+  --ink-700: 36 45 69;    /* borders          #242d45 */
+  --ink-600: 51 65 85;    /* strong borders   #334155 */
+  --gold-300: 242 214 140; /* #f2d68c */
+  --gold-400: 232 196 104; /* #e8c468 accent text */
+  --gold-500: 212 169 55;  /* #d4a937 accent */
+  --gold-600: 168 132 38;  /* #a88426 */
+  --bull: 38 166 154;      /* #26a69a */
+  --bear: 239 83 80;       /* #ef5350 */
+  --warn: 234 179 8;       /* #eab308 */
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-ink-950 font-sans text-[14px] leading-normal text-slate-200 antialiased; }
+  /* Figures line up in columns everywhere numbers are shown. */
+  .font-mono, td, .tabular { font-variant-numeric: tabular-nums; }
+  a, button, select, summary, [role="button"], input[type="checkbox"], label:has(> input[type="checkbox"]) { cursor: pointer; }
+  button:disabled, input:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid rgb(var(--gold-400)); outline-offset: 2px; border-radius: 4px; }
+  input[type="checkbox"] { accent-color: rgb(var(--gold-500)); }
+  input, select, textarea { @apply transition-colors; }
+  input:not([type="checkbox"]):focus, select:focus { @apply border-gold-500/60; outline: none; }
+  ::selection { background: rgb(var(--gold-500) / 0.35); }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--ink-600)) transparent; }
+  code { @apply rounded bg-ink-800 px-1 font-mono text-[0.92em]; }
+}
+
+@layer components {
+  /* Data tables: compact rows, sticky header, row hover. */
+  .tbl { @apply w-full border-separate border-spacing-0 text-left text-xs; }
+  .tbl thead th { @apply sticky top-0 z-[1] whitespace-nowrap border-b border-ink-700 bg-ink-900 py-2 pr-3 font-medium text-slate-500; }
+  .tbl tbody td { @apply border-b border-ink-800 py-2 pr-3 align-top; }
+  .tbl tbody tr { @apply transition-colors; }
+  .tbl tbody tr:hover td { @apply bg-ink-850; }
+  .tbl tbody tr:last-child td { @apply border-b-0; }
+  .tbl-scroll { @apply -mx-4 overflow-x-auto px-4; }
+  .btn { @apply inline-flex items-center gap-1.5 rounded-md border border-gold-500/50 px-2.5 py-1 text-xs font-medium text-gold-400 transition-colors hover:bg-gold-500/10 disabled:opacity-40 disabled:hover:bg-transparent; }
+  .btn-ghost { @apply inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-400 transition-colors hover:bg-ink-800 hover:text-slate-200; }
+  .field { @apply rounded-md border border-ink-700 bg-ink-850 px-2 py-1 text-slate-200; }
+  .chip { @apply inline-flex items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium uppercase tracking-wide; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

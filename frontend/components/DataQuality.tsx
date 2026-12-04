@@ -37,19 +37,19 @@ export function DataQuality({ snap, compact = false }: { snap: Snapshot | null; 
       {(q.notes ?? []).map((c) => <p key={c} className="text-xs text-slate-400">ℹ {explainIssue(c)}: noted, does not block a trade</p>)}
       {!q.blocking.length && !q.warnings.length && <p className="text-xs text-slate-400">{q.notes?.length ? "Every input the analysts rely on is fresh and valid." : "All inputs fresh and valid."}</p>}
       {!compact && (
-        <table className="mt-2 w-full text-left text-xs">
-          <thead className="text-slate-500"><tr><th className="py-1">Input</th><th>Freshness</th><th>Validation</th><th>Bars</th></tr></thead>
+        <div className="tbl-scroll mt-2"><table className="tbl">
+          <thead><tr><th>Input</th><th>Freshness</th><th>Validation</th><th>Bars</th></tr></thead>
           <tbody className="font-mono text-slate-300">
             {Object.entries(q.inputs).map(([k, v]) => (
-              <tr key={k} className="border-t border-ink-700">
-                <td className="py-1">{k.replace("candles_", "")}{REQUIRED.includes(k.replace("candles_", "")) ? " *" : ""}</td>
+              <tr key={k}>
+                <td>{k.replace("candles_", "")}{REQUIRED.includes(k.replace("candles_", "")) ? " *" : ""}</td>
                 <td className={v.freshness.status === "fresh" ? "" : "text-gold-400"}>{v.freshness.status}</td>
                 <td className={v.validation === "valid" ? "" : "text-gold-400"}>{v.validation}{v.issues.length ? ` (${v.issues.map((i) => i.code).slice(0, 2).join(", ")})` : ""}</td>
                 <td>{v.bars}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
       {!compact && <p className="mt-1 text-xs text-slate-500">* required: if stale or invalid, no analysis runs. Problems with other inputs the analysts read lower the status to warning, which blocks a trade by default. Notes (M5 or M30 stale, no news) are shown but do not block.</p>}
     </div>
