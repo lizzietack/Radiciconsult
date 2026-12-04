@@ -101,6 +101,16 @@ docker compose down -v           # DESTROYS database and redis volumes
   - `LLM_LOCAL_TIMEOUT_SECONDS` (600) limits one generation.
 - **Usage:** `GET /api/v1/llm/usage?hours=24`, or the Model Management page. Every call is recorded, including failures and Claude's verdicts.
 
+## Dashboard (Phase 5)
+
+- **Overview:** the current decision, the last and next analyst run, today's spend, and data quality.
+- **Gold Intelligence:** the chart shows a marker for each team decision and the latest proposed entry, stop
+  and target (dashed = not approved). The data-quality panel says exactly what is stale or missing.
+- **AI Analyst Team → Monitoring:** the positions grid (who said what in each run, and what the debate
+  changed) and the run history (duration, decision, cost, and any failures or fallback models).
+- **Why was the trade blocked?** The Consensus Centre lists every veto and no-trade reason; the data-quality
+  reason names the inputs, e.g. `(candles_M5:stale)`.
+
 ## Debate and consensus
 
 - **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →

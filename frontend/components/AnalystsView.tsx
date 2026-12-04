@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { JudgeCard } from "@/components/JudgeCard";
+import { MonitorView } from "@/components/MonitorView";
 import { Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { AnalysisLatest, AnalystReport, Cite, JudgeLatest } from "@/lib/types";
@@ -143,6 +144,8 @@ export function AnalystsView() {
           </div>
         </>
       )}
+      <h2 className="pt-2 text-sm font-semibold text-slate-300">Monitoring</h2>
+      <MonitorView />
       <p className="text-xs text-slate-500">Research for paper trading only. Not financial advice.</p>
     </div>
   );

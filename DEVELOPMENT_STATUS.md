@@ -8,7 +8,7 @@ Last updated: 2026-12-03 (UTC)
 | 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
 | 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
 | 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
-| 5 Gold dashboard | Not started. Built early: the gold chart and timeframe selector (Phase 2), the Debate Room and Consensus Centre pages (Phase 4). |
+| 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
@@ -32,6 +32,49 @@ Last updated: 2026-12-03 (UTC)
 | The consensus engine produces reproducible results | **Met (real data, 2026-12-04).** The real run's decision recomputed from its stored inputs: identical. |
 | Risk vetoes are enforced | **Not yet met on real data.** Enforced in code and by database checks, tested against the real Postgres with simulated replies. The real run's decision was NEUTRAL / WAIT, so there was no proposal to veto. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Phase 5: Gold dashboard (started 2026-12-04)
+
+The spec's five items: live charts, gold intelligence, analyst monitoring, Debate Room, Consensus Centre. The
+last two were built in Phase 4; the chart and timeframes in Phase 2. Phase 5 joins them up.
+
+### Implemented
+
+- **Chart** (Gold Intelligence): a marker on the bar of every stored team decision (BUY / SELL arrows; gold
+  for a proposal the rules blocked; grey dot for no trade or wait), and the latest proposed entry, stop and
+  target as price lines (dashed and labelled "not approved" unless approved).
+- **Gold Intelligence:** the team decision (with Claude, the vote, the plan and the reasons) beside Claude's
+  full verdict, and a **data-quality panel**: the latest snapshot's status, each blocking problem and warning
+  in plain words (marking whether a timeframe is required, optional, or not read by the analysts), and a
+  table of every input's freshness and validation.
+- **Analyst monitoring** (AI Analyst Team page, `GET /api/v1/analysis/XAUUSD/monitor`): the schedule and an
+  estimate of the next run, today's runs and spend, a **positions grid** (each analyst's final position in
+  each of the last 24 runs, with confidence; a ring where the debate changed it; the decision underneath),
+  and a **run history** (duration, decision and what was proposed, Claude, debate size, calls, cost, and any
+  problems: withdrawn roles, failed debate turns, analysts not reassessed, failed calls, fallback models).
+- **Overview:** the team decision, analyst runs (last, next, today's spend) and data quality come first.
+- **No-trade reason names the inputs:** "data quality 'warning' is below the minimum 'valid'" now ends with
+  the snapshot's problems, e.g. "(candles_M5:stale)". Decisions stored earlier keep their exact wording, so
+  they still recompute identically.
+
+### Tested (sandbox)
+
+| Test | Result |
+|---|---|
+| Backend suite in the stack (adds: monitoring view of a real workflow run, data-quality reason wording old and new) | **237 passed** (35 skipped: live and environment-gated) |
+| Browser: real stack (monitor endpoint read-only through the proxy; Overview, Gold and Analyst pages show real states, no placeholders) and mocked UI data (positions grid, run history problems and cost, data-quality explanations, plan legend) | **21 passed** (2 skipped: environment-gated) |
+| Screenshots of the Gold page (markers, dashed plan lines), Analyst monitoring and Overview | Checked |
+
+### Not yet verified: please read
+
+- **Nothing has been seen with your real data yet.** The sandbox has no market data, so its runs all abort.
+- **The next-run time is an estimate** from the last scheduled run: Celery beat keeps its own timer, which
+  restarts whenever the scheduler container restarts.
+- **Open question: should optional inputs block trading?** The no-trade rule refuses a trade whenever the
+  snapshot is "warning". A stale M5 or M30 series (not read by any analyst, synced every 2 h to save API
+  credits), missing news or missing macro data each cause "warning". The new panel shows which it is.
 
 ---
 

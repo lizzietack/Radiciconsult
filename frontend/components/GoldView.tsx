@@ -1,10 +1,12 @@
 "use client";
 import { useState } from "react";
 import { CandleChart } from "@/components/CandleChart";
+import { DataQuality } from "@/components/DataQuality";
 import { JudgeCard } from "@/components/JudgeCard";
+import { DecisionSummary } from "@/components/Decision";
 import { Panel, Row, Status } from "@/components/ui";
 import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
-import type { CandleSeries, EconEvent, JudgeLatest, Macro, ProviderStatus, Quote } from "@/lib/types";
+import type { CandleSeries, ConsensusHistoryItem, ConsensusLatest, JudgeLatest, EconEvent, Macro, ProviderStatus, Quote, Snapshot } from "@/lib/types";
 import { fmtTime } from "@/lib/time";
 import { useApi } from "@/lib/useApi";
 
@@ -20,7 +22,11 @@ export function GoldView() {
   const macro = useApi<Macro[]>("market/macro", 300_000);
   const events = useApi<EconEvent[]>("calendar?days_back=0&days_ahead=7&min_importance=high", 300_000);
   const providers = useApi<Record<string, ProviderStatus>>("providers", 60_000);
+  const latest = useApi<ConsensusLatest>("consensus/XAUUSD/latest", 60_000);
+  const history = useApi<ConsensusHistoryItem[]>("consensus/XAUUSD/history?limit=200", 120_000);
   const judge = useApi<JudgeLatest>("judge/XAUUSD/latest", 60_000);
+  const snap = useApi<Snapshot>("market/snapshots/XAUUSD/latest", 120_000);
+  const c = latest.data?.consensus ?? null;
   const q = summary.data?.quote;
   const src = candles.data?.provider ?? q?.provider ?? marketProvider(providers.data);
   const d = summary.data?.daily;
@@ -63,7 +69,11 @@ export function GoldView() {
         <Panel title={`XAUUSD ${tf}`} testId="panel-chart">
           {candles.data && candles.data.candles.length > 0 ? (
             <>
-              <CandleChart series={candles.data} />
+              <CandleChart series={candles.data} plan={c?.trade_plan} approved={c?.approved ?? false} decisions={history.data ?? []} />
+              <p data-testid="chart-legend" className="mt-1 text-xs text-slate-500">
+                Markers: one per team decision. ▲ BUY / ▼ SELL in green or red; gold = proposed but blocked by the rules; grey dot = no trade or wait.
+                {c?.trade_plan ? ` Lines: the latest proposed ${c.trade_plan.side} entry, stop and target${c.approved ? "" : " (dashed: not approved)"}.` : ""}
+              </p>
               <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-400">
                 <span>freshness: <b data-testid="freshness">{candles.data.freshness.status}</b></span>
                 <span>validation: <b>{candles.data.validation.status}</b></span>
@@ -78,8 +88,14 @@ export function GoldView() {
           )}
         </Panel>
         <div className="space-y-4">
+          <Panel title="Team decision" testId="panel-decision">
+            {latest.data ? <DecisionSummary c={c} /> : <p className="text-slate-500">{latest.loading ? "Loading…" : `Unavailable (${latest.error})`}</p>}
+          </Panel>
           <Panel title="Claude's judgement" testId="panel-judge">
             {judge.data ? <JudgeCard data={judge.data} full /> : <p className="text-slate-500">{judge.loading ? "Loading…" : `Unavailable (${judge.error})`}</p>}
+          </Panel>
+          <Panel title="Data quality (latest snapshot)" testId="panel-data-quality">
+            {snap.data || snap.error === "HTTP 404" ? <DataQuality snap={snap.data} /> : <p className="text-slate-500">{snap.loading ? "Loading…" : `Unavailable (${snap.error})`}</p>}
           </Panel>
           <Panel title="Intermarket (FRED, daily)">
             {macro.data && macro.data.length ? (

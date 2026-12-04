@@ -38,7 +38,7 @@ test.describe("against the real stack", () => {
   test("Claude judge panel shows a real state", async ({ page, request }) => {
     expect((await request.get("/api/hq/judge/XAUUSD/latest")).status()).toBe(200);
     expect((await request.post("/api/hq/judge/XAUUSD")).status()).toBe(405); // the browser cannot spend API calls
-    await page.goto("/");
+    await page.goto("/gold");
     await expect(page.getByTestId("panel-judge")).toContainText(/not configured|No judgement yet|BULLISH|BEARISH|NEUTRAL|NO TRADE|turned off/);
   });
 

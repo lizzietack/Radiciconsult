@@ -106,3 +106,28 @@ export type ConsensusHistoryItem = {
   risk_status: string; changed: boolean;
 };
 export type Verification = { consensus_id: string; reproducible: boolean; differences: string[] };
+
+// ---------- Phase 5: monitoring and data quality ----------
+export type Position = { bias: string; confidence: number | null; status: string };
+export type MonitorRun = {
+  id: string; started_at: string; finished_at: string | null; minutes: number | null; status: string; trigger: string;
+  error: string | null; counts: Record<string, number> | null;
+  decision: string | null; pre_veto_decision: string | null; judge_direction: string | null; judge_confidence: number | null;
+  weighted_score: number | null; risk_status: string | null;
+  debate: { held: boolean; rounds: number; messages: number; failed_turns: number; not_reassessed: number };
+  withdrawn: string[]; fallbacks: string[]; usage: { calls: number; failed_calls: number; cost_usd: number };
+  positions: Record<string, { original: Position | null; final: Position | null; decision: string | null }>;
+};
+export type Monitor = {
+  roles: string[]; runs: MonitorRun[];
+  schedule: { interval_minutes: number; last_scheduled_at: string | null; next_estimate: string | null; market_open: boolean };
+  today: { since: string; calls: number; cost_usd: number; runs: number };
+};
+export type SnapshotInput = {
+  freshness: { status: string; latest: string | null; age_seconds?: number };
+  validation: string; issues: { code: string; detail?: string }[]; bars: number;
+};
+export type Snapshot = {
+  id: string; instrument: string; created_at: string; validation_status: string;
+  data_quality: { market_open: boolean; inputs: Record<string, SnapshotInput>; blocking: string[]; warnings: string[] };
+};

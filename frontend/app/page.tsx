@@ -3,9 +3,10 @@ import { Panel, Row, Status, Unavailable } from "@/components/ui";
 import { backendGet } from "@/lib/backend";
 import { fmtClock, fmtTime } from "@/lib/time";
 import { PROVIDER_KEY, fmtSpread, marketProvider, providerName } from "@/lib/providers";
-import { JudgeCard } from "@/components/JudgeCard";
+import { DataQuality } from "@/components/DataQuality";
+import { DecisionSummary } from "@/components/Decision";
 import { ProviderStatusList } from "@/components/ProviderStatus";
-import type { EconEvent, JudgeLatest, AnalysisLatest, ProviderStatus, Quote } from "@/lib/types";
+import type { ConsensusLatest, EconEvent, JudgeLatest, AnalysisLatest, Monitor, ProviderStatus, Quote, Snapshot } from "@/lib/types";
 
 type GoldSummary = { quote: Quote | null; daily: { change: number; change_pct: number } | null };
 
@@ -25,7 +26,7 @@ type Workers = {
 };
 
 export default async function Overview() {
-  const [ready, info, ollama, workers, gold, providers, events, judge, team] = await Promise.all([
+  const [ready, info, ollama, workers, gold, providers, events, judge, team, decision, mon, snap] = await Promise.all([
     backendGet<Ready>("/health/ready"),
     backendGet<Info>("/api/v1/system/info"),
     backendGet<Ollama>("/api/v1/system/ollama"),
@@ -35,17 +36,38 @@ export default async function Overview() {
     backendGet<EconEvent[]>("/api/v1/calendar?days_back=0&days_ahead=2&min_importance=high"),
     backendGet<JudgeLatest>("/api/v1/judge/XAUUSD/latest"),
     backendGet<AnalysisLatest>("/api/v1/analysis/XAUUSD/latest"),
+    backendGet<ConsensusLatest>("/api/v1/consensus/XAUUSD/latest"),
+    backendGet<Monitor>("/api/v1/analysis/XAUUSD/monitor?limit=1"),
+    backendGet<Snapshot>("/api/v1/market/snapshots/XAUUSD/latest"),
   ]);
+  const lastRun = mon.ok ? mon.data.runs[0] : undefined;
 
   return (
     <div className="space-y-5">
       <AutoRefresh seconds={15} />
       <div>
         <h1 className="text-lg font-semibold">Overview</h1>
-        <p className="text-sm text-slate-400">Platform, data-provider and market status. Market panels fill in once provider keys are set in .env.</p>
+        <p className="text-sm text-slate-400">The current decision, the analyst team, data quality and platform status.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Panel title="Team decision · XAUUSD" testId="panel-decision">
+          {decision.ok ? <DecisionSummary c={decision.data.consensus} /> : <Status ok={false} label={`Unavailable (${decision.error})`} />}
+        </Panel>
+        <Panel title="Analyst runs" testId="panel-runs">
+          {mon.ok ? (
+            <>
+              <Row k="last run" v={lastRun ? `${fmtTime(lastRun.started_at)} · ${lastRun.status}` : "none yet"} />
+              {lastRun && <Row k="took · cost" v={`${lastRun.minutes ?? "—"} min · $${lastRun.usage.cost_usd.toFixed(3)}`} />}
+              <Row k="next scheduled" v={mon.data.schedule.interval_minutes === 0 ? "on request only" : !mon.data.schedule.market_open ? "when the market opens" : mon.data.schedule.next_estimate ? `≈ ${fmtTime(mon.data.schedule.next_estimate)}` : "—"} />
+              <Row k="today" v={`${mon.data.today.runs} runs · $${mon.data.today.cost_usd.toFixed(2)}`} />
+              <a href="/analysts" className="mt-2 inline-block text-xs text-gold-400 hover:underline">AI Analyst Team →</a>
+            </>
+          ) : <Status ok={false} label={`Unavailable (${mon.error})`} />}
+        </Panel>
+        <Panel title="Data quality" testId="panel-data-quality">
+          {snap.ok ? <DataQuality snap={snap.data} compact /> : <p className="text-slate-500">No data snapshot yet. One is taken at the start of every analyst run.</p>}
+        </Panel>
         <Panel title="Platform" testId="panel-platform">
           {ready.ok ? (
             <>
@@ -134,9 +156,6 @@ export default async function Overview() {
         </Panel>
         <Panel title="Data providers" testId="panel-providers">
           {providers.ok ? <ProviderStatusList providers={providers.data} /> : <Status ok={false} label={`Unavailable (${providers.error})`} />}
-        </Panel>
-        <Panel title="Claude's judgement · XAUUSD" testId="panel-judge">
-          {judge.ok ? <JudgeCard data={judge.data} /> : <Status ok={false} label={`Unavailable (${judge.error})`} />}
         </Panel>
         <Panel title="Upcoming high-impact events (48h)" testId="panel-events">
           {events.ok && events.data.length ? (
