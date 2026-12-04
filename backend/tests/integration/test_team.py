@@ -171,7 +171,7 @@ def fake_chat(prompts: list, fail: dict | None = None):
                 "bias": bias,
                 "confidence": 55,
                 "timeframe": "H4",
-                "horizon": "1-3 days",
+                "horizon": "3d",
                 "summary": f"{title} view",
                 "supporting_evidence": [{"evidence_id": ids[0], "why": "because"}],
                 "opposing_evidence": [{"evidence_id": ids[-1], "why": "however"}],

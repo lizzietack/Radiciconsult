@@ -1,4 +1,5 @@
 "use client";
+import { horizonLabel } from "@/lib/horizon";
 import { useState } from "react";
 import { JudgeCard } from "@/components/JudgeCard";
 import { MonitorView } from "@/components/MonitorView";
@@ -55,7 +56,7 @@ function ReportCard({ r, title }: { r: AnalystReport; title: string }) {
       )}
       <div className="mt-2 flex flex-wrap gap-x-3 text-xs text-slate-500">
         {r.timeframe && <span>{r.timeframe}</span>}
-        {r.horizon && <span>{r.horizon}</span>}
+        {r.horizon && <span>horizon {horizonLabel(r.horizon)}</span>}
         <span>{r.served_model ?? r.model_id ?? "no model"}</span>
         {r.attempts > 1 && <span>{r.attempts} attempts</span>}
       </div>

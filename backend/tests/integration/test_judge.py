@@ -23,7 +23,7 @@ pytestmark = pytest.mark.integration
 GOOD = {
     "direction": "BULLISH",
     "confidence": 62,
-    "horizon": "1-3 days",
+    "horizon": "3d",
     "summary": "Falling real yields and a weaker dollar support gold.",
     "key_drivers": ["DFII10 down", "dollar index down"],
     "risks": ["CPI on Thursday"],

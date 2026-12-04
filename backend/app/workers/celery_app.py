@@ -24,6 +24,7 @@ celery_app = Celery(
         "app.workers.data_tasks",
         "app.workers.agent_tasks",
         "app.workers.paper_tasks",
+        "app.workers.prediction_tasks",
         "app.workers.signals",
     ],
 )
@@ -70,6 +71,7 @@ def build_schedule(
     judge_interval_minutes: int = 0,
     analysis_interval_minutes: int = 0,
     paper_trading_enabled: bool = False,
+    prediction_scoring_enabled: bool = False,
 ) -> dict:
     # expires: a worker busy with a long job must not come back to a backlog of stale heartbeats.
     sched = {
@@ -85,6 +87,14 @@ def build_schedule(
             "schedule": 60.0,
             "kwargs": {"symbol": "XAUUSD"},
             "options": {"expires": 55},
+        }
+    if prediction_scoring_enabled:
+        # Stored data only: check judgements whose horizon has ended against the real price.
+        sched["predictions-score-XAUUSD"] = {
+            "task": "hq.predictions.score",
+            "schedule": 300.0,
+            "kwargs": {"symbol": "XAUUSD"},
+            "options": {"expires": 280},
         }
     if analysis_interval_minutes > 0:
         # The analyst team, then Claude's verdict on their reports. Replaces the standalone judge run.
@@ -112,6 +122,8 @@ celery_app.conf.update(
         "hq.market.*": {"queue": "market"},
         "hq.news.*": {"queue": "news"},
         "hq.paper.*": {"queue": "paper"},
+        # Light, database-only jobs share the paper worker.
+        "hq.predictions.*": {"queue": "paper"},
     },
     task_acks_late=True,
     # An analyst run can take over an hour on a CPU-only machine; without this, Redis would hand the
@@ -128,6 +140,7 @@ celery_app.conf.update(
         settings.claude_judge_interval_minutes,
         settings.analysis_interval_minutes if settings.analyst_team_enabled else 0,
         settings.paper_trading_enabled,
+        settings.prediction_scoring_enabled,
     ),
 )
 

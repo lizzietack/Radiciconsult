@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     analysis_interval_minutes: int = 60  # scheduled run (analysts + Claude's verdict); 0 = on demand
 
     # --- Paper trading (Phase 6). Simulated only: there is no broker code path. ---
+    # Prediction accountability (Phase 7): judgements checked against the market at the end of their horizon.
+    prediction_scoring_enabled: bool = True
+    prediction_settle_minutes: int = 20  # wait after the horizon ends, so the closing bars have been synced
+    prediction_wait_hours: int = 6  # then mark a judgement unscorable if no price is stored near its end
+    prediction_min_outcomes: int = (
+        20  # scored views an analyst needs before its record changes its vote weight
+    )
     paper_trading_enabled: bool = True
     paper_starting_balance: float = 10_000.0  # USD, used when the account is first created
     # Execution assumptions. Twelve Data gives last prices only, so the spread is an assumption unless a

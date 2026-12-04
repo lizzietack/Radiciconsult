@@ -88,3 +88,62 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await expect(page.getByTestId("perf-trades")).toContainText("closed by stop (gapped through)");
   });
 });
+
+test.describe("Phase 7 prediction accuracy", () => {
+  test("accuracy endpoint is read-only and the page shows the real (possibly empty) record", async ({ page, request }) => {
+    const r = await request.get("/api/hq/predictions/XAUUSD/accuracy");
+    expect(r.status()).toBe(200);
+    const body = await r.json();
+    expect(typeof body.min_outcomes_for_weights).toBe("number");
+    expect((await request.post("/api/hq/predictions/XAUUSD/accuracy")).status()).toBe(405);
+    await page.goto("/performance");
+    await expect(page.getByTestId("accuracy-tiles")).toContainText("Claude's verdicts");
+    await expect(page.getByTestId("accuracy-pending")).toContainText("waiting for their horizon");
+  });
+
+  test("rendering with mocked API responses (UI only): checks, analyst records and calibration", async ({ page }) => {
+    const st = (scored: number, hits: number) => ({
+      scored, unscorable: 0, hits, hit_rate_pct: scored ? Math.round((hits / scored) * 1000) / 10 : null,
+      by_horizon: scored ? { "1d": { n: scored, hit_rate_pct: 50 } } : {}, by_direction: {},
+      brier: 0.21, calibration: [{ range: "70-79", n: scored, hit_rate_pct: 50 }],
+    });
+    const o = (extra: Record<string, unknown>) => ({
+      id: Math.random().toString(), kind: "judge", source_id: "s", run_id: "r", role: null, stage: null, direction: "bullish",
+      confidence: 70, horizon: "1d", horizon_label: "1d", made_at: "2026-12-03T10:00:00+00:00", check_at: "2026-12-04T10:00:00+00:00",
+      status: "scored", reason: null, ref_price: 3630, outcome_price: 3645.5, move: 15.5, band: 3.2, realized: "up", correct: true,
+      approved: null, plan_side: null, stop: null, target: null, path_hit: null, scored_at: "2026-12-04T10:20:00+00:00", ...extra,
+    });
+    await page.route("**/api/hq/predictions/XAUUSD/accuracy", (r) => r.fulfill({ json: {
+      instrument: "XAUUSD", min_outcomes_for_weights: 20,
+      claude: st(4, 3),
+      team: { ...st(2, 1), approved: { ...st(1, 1), path: { target: 1, stop: 0, neither: 0 } }, vetoed_or_blocked: { ...st(1, 0), path: { target: 0, stop: 1, neither: 0 } } },
+      analysts: { technical: { ...st(22, 14), weights_use_record: true }, news: { ...st(5, 2), weights_use_record: false } },
+      pending: { count: 3, next: [{ kind: "judge", role: null, direction: "bearish", horizon: "4h", made_at: "2026-12-04T11:00:00+00:00", check_at: "2026-12-04T15:00:00+00:00" }] },
+      recent: [
+        o({}),
+        o({ kind: "team", approved: false, direction: "bearish", correct: false, path_hit: "stop", realized: "up" }),
+        o({ kind: "analyst", role: "news", stage: "revised", status: "unscorable", reason: "no price stored near the end of the horizon",
+            correct: null, ref_price: null, outcome_price: null, move: null, band: null }),
+      ],
+    } }));
+    await page.goto("/performance");
+    const tiles = page.getByTestId("accuracy-tiles");
+    await expect(tiles).toContainText("75%");
+    await expect(tiles).toContainText("3 right of 4 checked");
+    await expect(tiles).toContainText("lower means the vetoes helped");
+    await expect(page.getByTestId("accuracy-pending")).toContainText("3 judgement(s) waiting");
+    const an = page.getByTestId("accuracy-analysts");
+    await expect(an).toContainText("Technical");
+    await expect(an).toContainText("yes");
+    await expect(an).toContainText("not yet (5/20)");
+    await expect(page.getByTestId("accuracy-calibration")).toContainText("said 70-79%");
+    const rec = page.getByTestId("accuracy-recent");
+    await expect(rec).toContainText("✓ right");
+    await expect(rec).toContainText("+15.50 (±3.20)");
+    await expect(rec).toContainText("Team proposal · vetoed/blocked");
+    await expect(rec).toContainText("stop reached first");
+    await expect(rec).toContainText("the veto was right");
+    await expect(rec).toContainText("not checked: no price stored near the end of the horizon");
+    await expect(rec).toContainText("News (revised)");
+  });
+});

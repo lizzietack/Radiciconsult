@@ -327,7 +327,7 @@ def _rep(**kw):
         "bias": "bullish",
         "confidence": 60,
         "timeframe": "H4",
-        "horizon": "1-3 days",
+        "horizon": "3d",
         "summary": "s",
         "supporting_evidence": [{"evidence_id": "tech:H4:rsi14", "why": "w"}],
         "opposing_evidence": [{"evidence_id": "tech:H4:ema50", "why": "w"}],

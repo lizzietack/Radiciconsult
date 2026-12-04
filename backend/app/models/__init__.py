@@ -17,6 +17,7 @@ from app.models.market import (
     QuoteRow,
 )
 from app.models.paper import PaperAccountRow, PaperOrderRow, PaperPositionRow
+from app.models.predictions import PredictionOutcomeRow
 from app.models.system import AppSetting, SystemEvent
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "PaperAccountRow",
     "PaperOrderRow",
     "PaperPositionRow",
+    "PredictionOutcomeRow",
     "QuoteRow",
     "SystemEvent",
     "VoteRow",

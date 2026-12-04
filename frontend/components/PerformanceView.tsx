@@ -55,7 +55,6 @@ export function PerformanceView() {
     <div className="space-y-4">
       <p className="text-sm text-slate-400">
         Results of the simulated paper account since {fmtTime(since)}, after spread, slippage, commission and financing.
-        Prediction accuracy and per-analyst performance come in Phase 7.
       </p>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="perf-metrics">

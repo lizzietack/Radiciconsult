@@ -1,4 +1,5 @@
 import { Row } from "@/components/ui";
+import { horizonWithCheck } from "@/lib/horizon";
 import { fmtTime } from "@/lib/time";
 import type { JudgeLatest } from "@/lib/types";
 
@@ -38,7 +39,7 @@ export function JudgeCard({ data, full = false }: { data: JudgeLatest; full?: bo
           {v.verdict.data_concerns?.length ? <div><b className="text-gold-400">Data concerns</b><ul className="list-disc pl-4">{v.verdict.data_concerns.map((d, i) => <li key={i}>{d}</li>)}</ul></div> : null}
         </div>
       )}
-      {v.status === "ok" && <Row k="horizon" v={v.verdict.horizon ?? "—"} />}
+      {v.status === "ok" && <Row k="horizon" v={<span className="font-sans">{horizonWithCheck(v.verdict.horizon, v.created_at)}</span>} />}
       {v.status === "ok" && <Row k="wrong if" v={<span className="font-sans">{v.verdict.invalidation}</span>} />}
       <Row k="as of" v={fmtTime(v.created_at)} />
       <Row k="model" v={v.served_model ?? v.requested_model} />

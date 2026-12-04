@@ -131,7 +131,7 @@ export function PaperView() {
           <Row k="max leverage" v={`${as.max_leverage}×`} />
           <Row k="decision too old after" v={`${as.signal_max_age_minutes} min`} />
           <Row k="unfilled order expires after" v={`${as.order_ttl_minutes} min`} />
-          <Row k="max holding time" v={`${as.max_hold_hours} h`} />
+          <Row k="max holding time" v={`the decision's horizon (else ${as.max_hold_hours} h)`} />
           <Row k="partial fills" v={String(as.partial_fills)} />
         </div>
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-slate-500">

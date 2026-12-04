@@ -183,6 +183,9 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 * `paper_positions` — id, account_id, entry_order_id, consensus_id, side, qty, entry_price/mid, stop, target, planned_rr, rr_at_fill, risk_usd, opened_at, max_hold_until, status `open|closed` (one open per instrument), closed_at, exit_price/mid, exit_reason, gross_pnl, execution_cost, commission, swap, net_pnl, r_multiple, assumptions. Frozen once closed.
 * The equity curve and drawdown are computed from closed positions on request (no separate table). Entry, exit and refusal events go to `system_events`.
 
+**Phase 7 — prediction accountability (as built, migration 0009)**
+* `prediction_outcomes` *(append-only, one per judgement)* — kind `judge|team|analyst`, source_id, run_id, role, stage, direction, confidence, horizon `4h|1d|3d|1w`, horizon_label, made_at, check_at, status `scored|unscorable`, reason, ref_price, outcome_price, move, band, realized `up|down|flat`, correct, approved, plan_side, stop, target, path_hit, scored_at.
+
 **Cross-cutting**: `alerts` (rule, fired_at, payload, acknowledged_at), `audit_log` *(immutable)* (actor, action, resource, ts, payload).
 
 ---

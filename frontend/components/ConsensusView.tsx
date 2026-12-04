@@ -1,4 +1,5 @@
 "use client";
+import { horizonWithCheck } from "@/lib/horizon";
 import { Panel, Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
 import type { Consensus, ConsensusHistoryItem, ConsensusLatest, Verification } from "@/lib/types";
@@ -111,6 +112,7 @@ export function ConsensusView() {
                   <Row k="reward:risk" v={num(plan.reward_risk)} />
                   <Row k="size (paper)" v={plan.position_oz == null ? "—" : `${plan.position_oz.toFixed(2)} oz · risk $${num(plan.risk_usd, 0)}`} />
                   {plan.invalidation && <Row k="wrong if" v={<span className="font-sans">{plan.invalidation}</span>} />}
+                  {plan.horizon && <Row k="horizon" v={<span className="font-sans">{horizonWithCheck(plan.horizon, c.created_at)}</span>} />}
                 </>
               ) : <p className="text-slate-500">No trade proposed: the decision is {label(c.decision)}.</p>}
             </Panel>

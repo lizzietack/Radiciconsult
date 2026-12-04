@@ -135,6 +135,17 @@ docker compose down -v           # DESTROYS database and redis volumes
 - **Why no order?** The Paper Trading page lists every refused or expired order with its reason. If there
   are no orders at all, no decision has been approved (see the Consensus Centre).
 
+## Prediction accuracy (Phase 7)
+
+- Every judgement (Claude, the team's proposal, each analyst) states a horizon: 4 hours, 1 day, 3 days or
+  1 week. Every 5 minutes the paper worker (`hq.predictions.score`) checks those whose horizon has ended
+  against the stored price. Where to look: Performance Analytics → Prediction accuracy;
+  `GET /api/v1/predictions/XAUUSD/accuracy`.
+- A move smaller than half the average hourly range of the previous day counts as no move.
+- Settings: `PREDICTION_SCORING_ENABLED`, `PREDICTION_MIN_OUTCOMES` (checked views an analyst needs before its
+  record changes its vote weight; default 20), `PREDICTION_SETTLE_MINUTES`, `PREDICTION_WAIT_HOURS`.
+- "Not checked: no price stored near …" means the price history has a gap there (the PC was off or asleep).
+
 ## Debate and consensus
 
 - **What a run does now:** 7 specialists → Risk Officer → Chief Strategist → (if they disagree) debate rounds →

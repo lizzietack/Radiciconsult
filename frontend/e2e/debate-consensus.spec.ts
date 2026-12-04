@@ -21,7 +21,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
   const cite = (id: string) => ({ evidence_id: id, statement: `fact ${id}`, source: "src", observed_at: ts, is_estimate: false, why: "w" });
   const rep = (role: string, bias: string, stage = "original", extra: Record<string, unknown> = {}) => ({
     id: `${role}-${stage}`, role, stage, status: bias === "withdrawn" ? "withdrawn" : "ok", bias, confidence: 60, timeframe: "H4",
-    horizon: "1-3 days", summary: `${role} ${stage}`, supporting_evidence: [cite("tech:H4:ema50")], opposing_evidence: [],
+    horizon: "3d", summary: `${role} ${stage}`, supporting_evidence: [cite("tech:H4:ema50")], opposing_evidence: [],
     evidence_ids: ["tech:H4:ema50"], key_levels: [], expected_conditions: "", invalidation: "", hypotheses: [], data_sources: [],
     extra, model_id: "openai", served_model: "gpt-5-mini", attempts: 1, error: null, created_at: ts });
   const votes = [
@@ -39,7 +39,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     disagreement: 0.5, risk_status: "vetoed", approved: false, veto_reasons: ["long reward:risk 0.45 is below the minimum 1.5"],
     no_trade_reasons: [], reasoning: ["Claude's verdict is BULLISH at 64%; the weighted vote is +0.31.", "Risk veto: long reward:risk 0.45 is below the minimum 1.5."],
     trade_plan: { side: "long", entry: 3740, stop: 3685.3, target: 3765, reward_risk: 0.45, stop_distance: 54.7, position_oz: 1.83,
-      risk_usd: 100, notional_usd: 6844, invalidation: "Close below 3,636", horizon: "1-3 days" },
+      risk_usd: 100, notional_usd: 6844, invalidation: "Close below 3,636", horizon: "3d" },
     config: { min_rr: 1.5, event_blackout_hours: 2, min_data_quality: "valid", min_voters: 4, max_disagreement: 0.75 },
     context: {}, votes,
   };

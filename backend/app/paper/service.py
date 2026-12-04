@@ -28,6 +28,7 @@ from app.models import (
     SystemEvent,
 )
 from app.paper import engine
+from app.predictions import horizons
 
 ACCOUNT = "default"
 D = Decimal
@@ -58,6 +59,7 @@ def assumptions() -> dict:
         "tp_trade_through_usd": s.paper_tp_trade_through_usd,
         "order_ttl_minutes": s.paper_order_ttl_minutes,
         "signal_max_age_minutes": s.paper_signal_max_age_minutes,
+        "max_hold": "the decision's horizon (4 h, 1 day, 3 days or 1 week)",
         "max_hold_hours": s.paper_max_hold_hours,
         "max_leverage": s.paper_max_leverage,
         "risk_per_trade_pct": s.risk_per_trade_pct,
@@ -308,6 +310,13 @@ def _close(
     )
 
 
+def hold_hours(plan: dict | None) -> float:
+    """A position is held for the decision's horizon (the time the judgement was made for); without one, for
+    PAPER_MAX_HOLD_HOURS."""
+    h = horizons.normalize((plan or {}).get("horizon"))
+    return float(horizons.HOURS[h]) if h else get_settings().paper_max_hold_hours
+
+
 def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c: engine.Costs) -> list[str]:
     s = get_settings()
     pending = db.scalars(
@@ -410,7 +419,7 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
             rr_at_fill=round(rr, 2) if rr else None,
             risk_usd=_d(risk_usd),
             opened_at=f.ts,
-            max_hold_until=f.ts + timedelta(hours=s.paper_max_hold_hours),
+            max_hold_until=f.ts + timedelta(hours=hold_hours(o.plan)),
             status="open",
             assumptions=assumptions(),
         )

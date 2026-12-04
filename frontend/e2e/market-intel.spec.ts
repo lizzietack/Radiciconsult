@@ -104,7 +104,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     const ts = new Date().toISOString();
     const cite = (id: string, est = false) => ({ evidence_id: id, statement: `fact ${id}`, source: "src", observed_at: ts, is_estimate: est, why: `because ${id}` });
     const rep = (role: string, bias: string, extra: Record<string, unknown> = {}) => ({
-      id: role, role, status: bias === "withdrawn" ? "withdrawn" : "ok", bias, confidence: 60, timeframe: "H4", horizon: "1-3 days",
+      id: role, role, status: bias === "withdrawn" ? "withdrawn" : "ok", bias, confidence: 60, timeframe: "H4", horizon: "3d",
       summary: `${role} summary`, supporting_evidence: [cite("tech:H4:rsi14")], opposing_evidence: [cite("liq:H4:fvg1", true)],
       evidence_ids: [], key_levels: [{ price: 4000, kind: "support", note: "" }], expected_conditions: "", invalidation: "close below 3990",
       hypotheses: [], data_sources: [], extra, model_id: "local-default", served_model: "mistral-nemo:latest", attempts: 1,
@@ -140,7 +140,7 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await page.route("**/api/hq/judge/XAUUSD/latest", (r) => r.fulfill({ json: {
       judge: { configured: true, enabled: true, model: "claude-opus-5-5", effort: "high", interval_minutes: 60, calls_today: 3, max_calls_per_day: 24 },
       verdict: { id: "v1", instrument: "XAUUSD", created_at: ts, status: "ok", direction: "BEARISH", confidence: 58,
-        verdict: { summary: "Rising real yields weigh on gold.", horizon: "1-3 days", key_drivers: ["DFII10 up"], risks: ["NFP Friday"],
+        verdict: { summary: "Rising real yields weigh on gold.", horizon: "3d", key_drivers: ["DFII10 up"], risks: ["NFP Friday"],
           invalidation: "H4 close above 2680", data_concerns: ["M5 feed stale"] },
         requested_model: "claude-opus-5-5", served_model: "claude-opus-5-5", effort: "high", error: null,
         snapshot: { id: "s1", validation_status: "warning", as_of: ts } },
@@ -152,5 +152,6 @@ test.describe("rendering with mocked API responses (UI only, not data integratio
     await expect(card).toContainText("H4 close above 2680");
     await expect(card).toContainText("M5 feed stale");
     await expect(card).toContainText("3/24");
+    await expect(card).toContainText("3 days · checked against the market");
   });
 });

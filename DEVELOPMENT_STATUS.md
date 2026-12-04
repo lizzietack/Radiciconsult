@@ -10,7 +10,7 @@ Last updated: 2026-12-04 (UTC)
 | 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
-| 7 Intelligence improvement | Not started |
+| 7 Intelligence improvement | **Started (2026-12-04): prediction accountability built**, tested in the sandbox with simulated prices. Calibration feeds the vote. Backtesting and historical comparisons not started. See "Phase 7" below. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
@@ -31,8 +31,69 @@ Last updated: 2026-12-04 (UTC)
 | The debate process works | **Met (real data, 2026-12-04).** The run after the fixes held a debate, every debater reassessed, and each kept-or-changed reason is consistent with its position. (Two defects in the first run, both fixed: see below.) |
 | The consensus engine produces reproducible results | **Met (real data, 2026-12-04).** The real run's decision recomputed from its stored inputs: identical. |
 | Risk vetoes are enforced | **Not yet met on real data.** Enforced in code and by database checks, tested against the real Postgres with simulated replies. The real run's decision was NEUTRAL / WAIT, so there was no proposal to veto. |
+| Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Phase 7: Prediction accountability (started 2026-12-04, at the user's request)
+
+The user asked that every final judgement carry a timeframe, and that the market's outcome be measured
+against it.
+
+### Implemented
+
+- **Fixed horizons.** Claude and every analyst now choose a horizon of `4h`, `1d`, `3d` or `1w` (it was loose
+  text: "intraday", "1-3 days", "1-2 weeks"). Each is told that its call will be checked against the real
+  price at the end, and how. The dashboard shows the horizon with the exact time of the check. Older stored
+  judgements are checked at the end of their stated range (intraday → 1 day, 1-3 days → 3 days,
+  1-2 weeks → 1 week).
+- **Scoring** (`app/predictions/`, task `hq.predictions.score` every 5 min on the paper worker; stored data
+  only, no API calls). When a horizon has ended (plus 20 min for the closing bars to sync):
+  - price then = the close of the last M5 bar before the judgement; price at check = the close of the last M5
+    bar before the end of the horizon (M15 if there is no M5);
+  - **no-move band** = half the average hourly range over the 24 hours before the judgement;
+  - the market went up, down, or stayed flat; bullish is right only on up, bearish only on down, neutral only on
+    flat;
+  - for team proposals with a plan: whether the stop or the target was reached first (a bar reaching both counts
+    as the stop).
+- **What is scored:** Claude's verdicts; the team's proposal (the decision before any veto), approved and
+  vetoed alike, so the page shows whether vetoes helped; every analyst report, original and revised. NO TRADE
+  states no direction and is not scored. A judgement with no stored price near its start or end is recorded as
+  "not checked" with the reason (after waiting 6 h for delayed data).
+- **Stored once, never changed:** `prediction_outcomes` (migration 0009) is append-only, with one row per
+  judgement enforced by the database.
+- **Feeds the vote.** Once an analyst has 20 checked final views (its revised view when the debate changed it),
+  its record replaces the neutral placeholder: accuracy = (1 + right) / (2 + checked), and calibration =
+  1 − Brier score. Below 20, every analyst still weighs the same. The record used is stored with each vote, so
+  decisions still recompute exactly.
+- **Paper positions are held for the decision's horizon** (instead of always 72 h), so a paper trade lives
+  exactly as long as the judgement it came from.
+- **Dashboard** (Performance Analytics → Prediction accuracy): hit rates for Claude, team proposals, approved
+  and vetoed proposals (with target-first or stop-first), each analyst (and whether its record counts in the
+  vote yet), Claude's confidence against how often it was right, waiting checks and the next one, and the
+  recent checks with prices, move, band and result.
+
+### Tested (sandbox, simulated prices and judgements)
+
+| Test | Result |
+|---|---|
+| Unit: exact check times and legacy labels; band; up/down/flat and right/wrong; which level came first (and the tie rule); Brier and calibration bins; record ignored below 20 views; the record reaching the vote weights | **7 passed** |
+| Real Postgres: bullish 4 h right, bearish 1 d wrong, neutral wrong on a 10-dollar move, 1-week call left waiting; approved BUY right with the target reached first; vetoed SELL wrong (the veto was right); an analyst's original wrong and revised right, with the revised one counted; scoring twice adds nothing; outcomes cannot be edited or deleted; no price → "not checked"; NO TRADE not scored; schedule entry | **4 passed** |
+| Whole backend suite | **275 passed** (35 skipped) |
+| Browser: real stack (accuracy endpoint read-only, page shows the real empty record) and mocked UI data (tiles, analyst records, calibration, recent checks, the veto note); Claude's horizon shows its check time | **26 passed** (2 skipped) |
+| Rebuilt stack: the paper worker runs `hq.predictions.score` | **Pass** |
+
+### Not yet verified: please read
+
+- **No real judgement has been checked yet.** After the update, judgements stored since about 3 December on your
+  PC are checked as soon as their horizon has ended (NEUTRAL / WAIT decisions and the analyst reports; Claude's
+  verdicts so far were NO TRADE, which is not scored). New ones follow 4 hours to 1 week after each run.
+- **The vote weights will start to move on their own** once an analyst has 20 checked views. With hourly runs
+  that can be within a few days. The Consensus Centre's votes table shows each weight's components.
+- **Analyst confidence is not a probability** (they are told it is strength of evidence), so their Brier scores
+  are rougher than Claude's.
 
 ---
 

@@ -43,6 +43,7 @@ from app.models import (
     NewsItemRow,
     VoteRow,
 )
+from app.predictions import service as predictions
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +100,9 @@ def _input_of(fid: str) -> str | None:
     }.get(p[0])
 
 
-def _ballot(role: str, original: dict | None, revised: dict | None, cat, flagged: set[str]) -> dict:
+def _ballot(
+    role: str, original: dict | None, revised: dict | None, cat, flagged: set[str], record: dict | None = None
+) -> dict:
     final = revised or original
     if final is None or final["status"] != "ok":
         note = (
@@ -123,6 +126,7 @@ def _ballot(role: str, original: dict | None, revised: dict | None, cat, flagged
     sup = [c["evidence_id"] for c in final["supporting_evidence"]]
     opp = [c["evidence_id"] for c in final["opposing_evidence"]]
     cited = set(sup) | set(opp)
+    reliability, calibration = predictions.ballot_inputs(record)
     return {
         "role": role,
         "report_id": final["id"],
@@ -135,8 +139,9 @@ def _ballot(role: str, original: dict | None, revised: dict | None, cat, flagged
         "opposing": opp,
         "estimates": sorted(i for i in cited if i in cat.facts and cat.facts[i].is_estimate),
         "stale": sorted(i for i in cited if _input_of(i) in flagged),
-        "reliability": {"hits": 0, "n": 0},  # Phase 7 records outcomes
-        "calibration": {"score": 1.0, "n": 0},
+        # The analyst's scored track record (neutral until it has enough scored views; see predictions).
+        "reliability": reliability,
+        "calibration": calibration,
     }
 
 
@@ -445,8 +450,10 @@ def build(ctx: Ctx):
         }
         by_role = {r["role"]: r for r in state["reports"]}
         revised = state.get("revised") or {}
+        records = predictions.track_record(db, ctx.snap.instrument)
         ballots = [
-            _ballot(r.key, by_role.get(r.key), revised.get(r.key), ctx.cat, flagged) for r in SPECIALISTS
+            _ballot(r.key, by_role.get(r.key), revised.get(r.key), ctx.cat, flagged, records.get(r.key))
+            for r in SPECIALISTS
         ]
         from app.consensus import voting
 

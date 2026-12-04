@@ -168,3 +168,30 @@ export type PaperPerformance = {
   equity_curve: { at: string; equity: number }[];
   drawdown: { max_usd: number; max_pct: number; current_pct: number; series: { at: string; drawdown_pct: number }[] };
 };
+
+// ---------- Phase 7: prediction accountability ----------
+export type AccStats = {
+  scored: number; unscorable: number; hits: number; hit_rate_pct: number | null;
+  by_horizon: Record<string, { n: number; hit_rate_pct: number }>;
+  by_direction: Record<string, { n: number; hit_rate_pct: number }>;
+  brier?: number | null; calibration?: { range: string; n: number; hit_rate_pct: number | null }[];
+};
+export type Outcome = {
+  id: string; kind: "judge" | "team" | "analyst"; source_id: string; run_id: string | null; role: string | null;
+  stage: string | null; direction: string; confidence: number | null; horizon: string; horizon_label: string | null;
+  made_at: string; check_at: string; status: "scored" | "unscorable"; reason: string | null;
+  ref_price: number | null; outcome_price: number | null; move: number | null; band: number | null;
+  realized: string | null; correct: boolean | null; approved: boolean | null; plan_side: string | null;
+  stop: number | null; target: number | null; path_hit: string | null; scored_at: string;
+};
+export type Accuracy = {
+  instrument: string; min_outcomes_for_weights: number;
+  claude: AccStats;
+  team: AccStats & {
+    approved: AccStats & { path: Record<string, number> };
+    vetoed_or_blocked: AccStats & { path: Record<string, number> };
+  };
+  analysts: Record<string, AccStats & { weights_use_record: boolean }>;
+  pending: { count: number; next: { kind: string; role: string | null; direction: string; horizon: string; made_at: string; check_at: string }[] };
+  recent: Outcome[];
+};

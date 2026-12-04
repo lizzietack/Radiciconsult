@@ -11,7 +11,7 @@ export const NAV: NavItem[] = [
   { href: "/news", label: "News Intelligence", phase: 2, description: "Sourced, timestamped news feed" },
   { href: "/calendar", label: "Economic Calendar", phase: 2, description: "High-impact economic releases" },
   { href: "/paper", label: "Paper Trading", phase: 6, description: "Virtual account and simulated fills" },
-  { href: "/performance", label: "Performance Analytics", phase: 6, description: "Equity, drawdown and trade statistics" },
+  { href: "/performance", label: "Performance Analytics", phase: 6, description: "Prediction accuracy, equity and drawdown" },
   { href: "/models", label: "Model Management", phase: 3, description: "Model registry and routing" },
   { href: "/settings", label: "Settings", phase: 8, description: "Risk limits, alerts and providers" },
 ];
