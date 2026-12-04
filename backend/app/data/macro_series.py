@@ -18,6 +18,9 @@ MACRO_SERIES: dict[str, dict] = {
 }
 
 # FRED release ids used to build a free, date-only calendar of US data releases.
+# All four are published at 08:30 New York time (BLS: CPI, employment; BEA: GDP, PCE). FRED gives only the
+# date, so the event is placed at that standard time; it is still marked time_known=False (not confirmed).
+RELEASE_TIME_ET = (8, 30)
 FRED_RELEASES: dict[int, dict] = {
     10: {"event": "CPI (Consumer Price Index)", "importance": "high"},
     50: {"event": "Employment Situation (NFP, unemployment)", "importance": "high"},

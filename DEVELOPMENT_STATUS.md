@@ -7,7 +7,7 @@ Last updated: 2026-12-03 (UTC)
 | 1 Foundation | **Done.** Tested in a Linux Docker sandbox |
 | 2 Market intelligence | **Done.** Verified with real data on the user's PC (Twelve Data, FRED, Finnhub news). The Finnhub calendar is not in the user's plan; FRED release dates are used instead. |
 | 3 AI analyst team | **Done, with one deviation.** All nine roles returned valid reports from a real model on the user's PC (2026-12-03), but the model is **OpenAI `gpt-5-mini` (cloud)**, not a local one: the user's PC has no GPU and local models were too slow (see "Phase 3" below). |
-| 4 Debate & consensus | **Built; first real run done (2026-12-04), two defects found and fixed.** Real disagreement, a real debate and a reproducible decision were seen on real data. Still to see on real data: a debate after the fixes, a run with Claude, and a vetoed proposal. See "Phase 4" below. |
+| 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
 | 5 Gold dashboard | Not started. Built early: the gold chart and timeframe selector (Phase 2), the Debate Room and Consensus Centre pages (Phase 4). |
 | 6 Paper trading | Not started |
 | 7 Intelligence improvement | Not started |
@@ -28,7 +28,7 @@ Last updated: 2026-12-03 (UTC)
 | All nine analyst roles produce structured outputs | **Met** (2026-12-03, user's PC): 9 of 9 valid on the first attempt from OpenAI `gpt-5-mini`, 16-33 s each, about $0.03 per run. With a local model on that PC's CPU, only 3 of 9 finished within the 10-minute limit. |
 | Missing data and failed AI services are handled safely | Partly: tested with simulated failures for the analyst team (model down, invalid output, time budget, rejected data) and the Phase 4 workflow (model and Claude unreachable mid-run, stale data, critical news). |
 | Agents can independently disagree | **Met (real data, 2026-12-04).** The specialists cannot see each other's reports before the debate (tested). In the real run 3 were bullish and 4 neutral, and the Strategist named 3 disagreements. |
-| The debate process works | **Not yet met.** The real run held a 2-round debate of 10 messages, each citing real facts, but showed two defects (see "First real run" below). Both are fixed; a real run after the fix is needed. |
+| The debate process works | **Met (real data, 2026-12-04).** The run after the fixes held a debate, every debater reassessed, and each kept-or-changed reason is consistent with its position. (Two defects in the first run, both fixed: see below.) |
 | The consensus engine produces reproducible results | **Met (real data, 2026-12-04).** The real run's decision recomputed from its stored inputs: identical. |
 | Risk vetoes are enforced | **Not yet met on real data.** Enforced in code and by database checks, tested against the real Postgres with simulated replies. The real run's decision was NEUTRAL / WAIT, so there was no proposal to veto. |
 | All other criteria | Phase 5 and later |
@@ -80,6 +80,12 @@ Last updated: 2026-12-03 (UTC)
 - One debate turn on `gpt-5-mini` spent its whole 6,000-token allowance on reasoning and returned nothing; the router fell back to the local model, which answered (388 s). 1 of 87 calls; limit left unchanged.
 - **Real cost per run** (from the usage page): about $0.03 for the 9 reports, $0.04 for the debate and reassessment, $0.13 for Claude: **about $0.20**. Hourly while the market is open: about $4-5 a day.
 - Still to check: the transcript (no analyst arguing against its own position), and what the data-quality warning was. If such warnings are routine, the data-quality rule would block almost every trade.
+
+### Defect found in the second run: event blackout at the wrong time (fixed)
+
+- The risk engine showed "next high-impact event in -0.6 h" at 00:35 UTC while the analysts called NFP imminent. FRED gives release **dates** only; they were stored at 00:00 UTC and the hours-to-event ignored that, so the 2-hour blackout ran around midnight and missed the real 08:30 New York release (13:30 UTC in winter).
+- Fixed: all four FRED releases (CPI, NFP, GDP, PCE) are placed at their standard 08:30 New York release time (daylight saving handled) and still marked as not confirmed by the source; migration 0007 moves the stored events. Tested on the real Postgres (an event at 00:00 moved to 13:30 UTC) and in the provider tests. Past events now read "x h ago".
+- This affected Phase 3 too: every run's event blackout until now was keyed to midnight.
 
 ### Not yet verified: please read
 

@@ -5,14 +5,16 @@ FRED authenticates with an `api_key` query parameter only.
 
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.data.macro_series import FRED_RELEASES
+from app.data.macro_series import FRED_RELEASES, RELEASE_TIME_ET
 from app.data.providers.base import ProviderBadResponse, ProviderNotConfigured, guarded_get, json_body, utcnow
 from app.data.types import EconomicEventRecord, MacroObservation
 
 NAME = "fred"
+NEW_YORK = ZoneInfo("America/New_York")
 BASE = "https://api.stlouisfed.org"
 
 
@@ -62,7 +64,8 @@ class FredClient:
         return out
 
     async def release_calendar(self, start: date) -> list[EconomicEventRecord]:
-        """Scheduled US data release *dates* (FRED gives no release time -> time_known=False)."""
+        """Scheduled US data releases. FRED gives only the date; the event is placed at the standard 08:30 New York
+        release time and marked time_known=False (the time is the published schedule, not confirmed per release)."""
         retrieved = utcnow()
         out: list[EconomicEventRecord] = []
         for rid, meta in FRED_RELEASES.items():
@@ -84,7 +87,10 @@ class FredClient:
                         provider=NAME,
                         country="US",
                         event=meta["event"],
-                        scheduled_at=datetime(day.year, day.month, day.day, tzinfo=UTC),
+                        # Standard 08:30 New York release time (handles daylight saving), stored in UTC.
+                        scheduled_at=datetime(
+                            day.year, day.month, day.day, *RELEASE_TIME_ET, tzinfo=NEW_YORK
+                        ).astimezone(UTC),
                         time_known=False,
                         importance=meta["importance"],
                         actual=None,

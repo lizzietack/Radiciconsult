@@ -219,7 +219,7 @@ async def test_fred_bad_key_maps_to_bad_response():
     await c.aclose()
 
 
-async def test_fred_release_calendar_is_date_only():
+async def test_fred_release_calendar_uses_standard_release_time():
     rec = Recorder(
         {
             "/fred/release/dates": httpx.Response(
@@ -238,6 +238,8 @@ async def test_fred_release_calendar_is_date_only():
     await c.aclose()
     assert ev and all(e.time_known is False for e in ev)
     assert all(e.scheduled_at.date() >= date(2026, 12, 3) for e in ev)
+    # Placed at the standard 08:30 New York release time: 13:30 UTC in winter (EST).
+    assert {e.scheduled_at.isoformat() for e in ev} == {"2026-12-10T13:30:00+00:00"}
     assert len(rec.requests) == 4  # CPI, NFP, GDP, PCE
 
 

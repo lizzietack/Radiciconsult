@@ -83,7 +83,7 @@ Used only when `MARKET_DATA_PROVIDER=oanda`. It needs a **v20 REST API token**. 
   - HTML and control characters are stripped, and the text is stored as untrusted data.
   - Syndicated copies of the same story are de-duplicated by normalised headline.
 - **Economic calendar:** this endpoint **may require a paid Finnhub plan**.
-  - If Finnhub refuses access, the provider panel shows `calendar: access_denied` and the FRED release-date calendar stays in use.
+  - If Finnhub refuses access, the provider panel shows `calendar: access_denied` and the FRED release-date calendar stays in use. FRED gives dates only, so CPI, NFP, GDP and PCE are placed at their standard 08:30 New York release time.
   - When access is available, events include exact UTC times, impact, actual, forecast and previous values.
 - **Limits:** the free tier allows about 60 calls per minute. Our usage is a few calls every 5 minutes.
 

@@ -489,7 +489,7 @@ def _events(cat: Catalogue, db: Session) -> None:
         t = (
             f"{e['scheduled_at'][:16]} UTC"
             if e["time_known"]
-            else f"{e['scheduled_at'][:10]} (time not published)"
+            else f"{e['scheduled_at'][:16]} UTC (the source gives the date; this is the standard release time)"
         )
         nums = ", ".join(f"{k} {e[k]}" for k in ("forecast", "previous", "actual") if e[k] is not None)
         cid = "event:" + hashlib.sha1(f"{e['event']}|{e['scheduled_at']}".encode()).hexdigest()[:8]
@@ -600,7 +600,8 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
             f"data quality is '{snap.validation_status}', below the minimum '{s.risk_min_data_quality}'"
         )
     if hrs is not None and hrs <= s.risk_event_blackout_hours:
-        rules.append(f"high-impact event in {hrs:.1f} h (blackout {s.risk_event_blackout_hours} h)")
+        when = f"{-hrs:.1f} h ago" if hrs < 0 else f"in {hrs:.1f} h"
+        rules.append(f"high-impact event {when} (blackout {s.risk_event_blackout_hours} h)")
     best = max((x for x in (rr_long, rr_short) if x is not None), default=None)
     if best is None or best < s.risk_min_rr:
         rules.append(f"best reward:risk {_r(best)} is below the minimum {s.risk_min_rr}")

@@ -128,7 +128,7 @@ export function AnalystsView() {
                   <Row k="long R:R" v={risk.long?.rr?.toFixed(2) ?? "n/a"} />
                   <Row k="short R:R" v={risk.short?.rr?.toFixed(2) ?? "n/a"} />
                   <Row k="size (1% risk)" v={`${risk.position_oz?.toFixed(2)} oz`} />
-                  <Row k="next high-impact event" v={risk.hours_to_next_high_impact == null ? "none stored" : `${risk.hours_to_next_high_impact.toFixed(1)} h`} />
+                  <Row k="next high-impact event" v={risk.hours_to_next_high_impact == null ? "none stored" : risk.hours_to_next_high_impact < 0 ? `${(-risk.hours_to_next_high_impact).toFixed(1)} h ago` : `in ${risk.hours_to_next_high_impact.toFixed(1)} h`} />
                   {(risk.veto_conditions ?? []).map((v: string, i: number) => <p key={i} className="text-xs text-gold-400">• {v}</p>)}
                   <p className="mt-1 text-xs text-slate-500">These conditions veto any trade proposal (see the Consensus Centre).</p>
                 </>
