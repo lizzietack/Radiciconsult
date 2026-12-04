@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from app.agents import graph, team
+from app.agents import graph, monitor, team
 from app.core.config import get_settings
 from app.llm.providers import LLMError
 from app.models import (
@@ -122,6 +122,24 @@ def test_split_team_debates_reassesses_votes_and_decides(db, fake_redis):  # noq
     view = team.serialize_run(db, team.latest_run(db, SYM))
     assert len(view["debate_messages"]) == len(msgs) and len(view["revised"]) == 2
     assert view["consensus"]["id"] == str(c.id) and len(view["consensus"]["votes"]) == 7
+
+    # monitoring (Phase 5): the run's decision, positions before/after, debate, usage, all from stored rows
+    m = monitor.monitor(db, SYM)
+    row = next(x for x in m["runs"] if x["id"] == str(rid))
+    assert row["decision"] == c.decision and row["judge_direction"] == "BULLISH"
+    assert row["debate"] == {
+        "held": True,
+        "rounds": 2,
+        "messages": len(msgs),
+        "failed_turns": 0,
+        "not_reassessed": 0,
+    }
+    tech = row["positions"]["technical"]
+    assert tech["original"]["bias"] == orig["technical"].bias and tech["decision"] == "maintain"
+    assert row["positions"]["news"]["final"] == row["positions"]["news"]["original"]
+    n_calls = db.scalar(select(func.count()).select_from(ModelUsageRow).where(ModelUsageRow.run_id == rid))
+    assert row["usage"]["calls"] == n_calls and row["fallbacks"] == [] and row["withdrawn"] == []
+    assert m["today"]["runs"] >= 1 and m["schedule"]["interval_minutes"] >= 0
 
 
 def test_revised_and_withdrawn_positions_drive_the_vote(db, fake_redis):  # noqa: F811

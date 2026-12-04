@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.agents import team
+from app.agents import monitor, team
 from app.agents.roles import ALL_ROLES
 from app.core.config import get_settings
 from app.data import instruments
@@ -83,6 +83,13 @@ def runs(symbol: str, db: DbDep, limit: Annotated[int, Query(ge=1, le=100)] = 20
         }
         for r in rows
     ]
+
+
+@api.get("/analysis/{symbol}/monitor")
+def monitor_runs(symbol: str, db: DbDep, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> dict:
+    """Analyst monitoring: recent runs with decisions, positions before/after the debate, failures,
+    fallbacks and cost; the schedule; today's spend."""
+    return monitor.monitor(db, _symbol(symbol), limit)
 
 
 @api.get("/analysis/runs/{run_id}")

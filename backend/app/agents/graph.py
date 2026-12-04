@@ -194,6 +194,7 @@ def _context(ctx: Ctx, reports: list[dict]) -> dict:
     return {
         "data_quality": snap.validation_status,
         "quality_ok": evidence.quality_ok(snap.validation_status),
+        "data_issues": [*snap.data_quality.get("blocking", []), *snap.data_quality.get("warnings", [])],
         "critical_news": critical,
         "stale_at_decision": stale,
         "risk_officer_assessment": (risk_rep or {}).get("extra", {}).get("assessment"),

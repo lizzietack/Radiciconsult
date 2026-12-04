@@ -227,6 +227,23 @@ def test_gates_force_no_trade_regardless_of_votes(ctx, word):
     assert word in out["no_trade_reasons"][0] and not out["approved"]
 
 
+def test_data_quality_reason_names_the_inputs():
+    ctx = CTX | {
+        "quality_ok": False,
+        "data_quality": "warning",
+        "data_issues": ["candles_M5:stale", "news:none"],
+    }
+    out = run(team(dict.fromkeys(ROLES, "bullish"), conf=90), judged("BULLISH", 90), ctx=ctx)
+    assert out["no_trade_reasons"][0] == (
+        "data quality 'warning' is below the minimum 'valid' (candles_M5:stale, news:none)"
+    )
+    # A decision stored before the inputs were recorded keeps its exact wording (still reproducible).
+    old = run(
+        team(dict.fromkeys(ROLES, "bullish"), conf=90), judged("BULLISH", 90), ctx=ctx | {"data_issues": None}
+    )
+    assert old["no_trade_reasons"][0] == "data quality 'warning' is below the minimum 'valid'"
+
+
 def test_model_unavailable_everyone_withdrawn():
     bs = [ballot(r, "withdrawn", conf=None, note="no valid report") for r in ROLES]
     out = run(bs, None)

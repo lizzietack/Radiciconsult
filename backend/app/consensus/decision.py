@@ -104,8 +104,10 @@ def decide(agg: dict, judge: dict | None, risk: dict, ctx: dict, cfg: dict) -> d
 
     no_trade = []
     if not ctx.get("quality_ok", False):
+        causes = ctx.get("data_issues")  # absent in decisions stored before Phase 5: wording unchanged
         no_trade.append(
             f"data quality '{ctx.get('data_quality')}' is below the minimum '{cfg['min_data_quality']}'"
+            + (f" ({', '.join(causes)})" if causes else "")
         )
     if agg["voters"] < cfg["min_voters"]:
         no_trade.append(f"only {agg['voters']} valid votes; at least {cfg['min_voters']} are required")
