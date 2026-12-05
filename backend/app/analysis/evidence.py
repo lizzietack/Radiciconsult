@@ -561,6 +561,21 @@ def quality_ok(status: str) -> bool:
     return status in allowed
 
 
+def risk_legs(price: float, atr_h4: float, levels_h4: dict, stop_atr_multiple: float) -> dict:
+    """Stop, target and reward:risk for each side (pure; also used by the backtest).
+
+    Stop: stop_atr_multiple x H4 ATR from the price. Target: the nearest H4 resistance (long) or support
+    (short); reward:risk is None when there is no such level."""
+    stop = stop_atr_multiple * atr_h4
+    res = levels_h4["resistance"][0]["price"] if levels_h4.get("resistance") else None
+    sup = levels_h4["support"][0]["price"] if levels_h4.get("support") else None
+    return {
+        "stop_distance": stop,
+        "long": {"stop": price - stop, "target": res, "rr": (res - price) / stop if res else None},
+        "short": {"stop": price + stop, "target": sup, "rr": (price - sup) / stop if sup else None},
+    }
+
+
 def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
     """Deterministic risk numbers. The Risk Officer's model only explains them."""
     s = get_settings()
@@ -569,12 +584,10 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
     if price is None or a is None:
         cat.gap("risk", "no price or H4 ATR: risk cannot be sized")
         return
-    stop = s.risk_stop_atr_multiple * a
     lv = cat.computed.get("levels_H4") or {"support": [], "resistance": []}
-    res = lv["resistance"][0]["price"] if lv["resistance"] else None
-    sup = lv["support"][0]["price"] if lv["support"] else None
-    rr_long = (res - price) / stop if res else None
-    rr_short = (price - sup) / stop if sup else None
+    legs = risk_legs(price, a, lv, s.risk_stop_atr_multiple)
+    stop, res, sup = legs["stop_distance"], legs["long"]["target"], legs["short"]["target"]
+    rr_long, rr_short = legs["long"]["rr"], legs["short"]["rr"]
     risk_usd = s.paper_reference_equity * s.risk_per_trade_pct / 100
     oz = risk_usd / stop
     hrs = cat.computed.get("hours_to_next_high_impact")
@@ -584,8 +597,8 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         "price": price,
         "atr_h4": a,
         "stop_distance": stop,
-        "long": {"stop": price - stop, "target": res, "rr": rr_long},
-        "short": {"stop": price + stop, "target": sup, "rr": rr_short},
+        "long": legs["long"],
+        "short": legs["short"],
         "risk_usd": risk_usd,
         "position_oz": oz,
         "notional_usd": oz * price,

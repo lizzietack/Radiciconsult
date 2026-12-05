@@ -7,6 +7,7 @@ from app.models.analysis import (
     ModelUsageRow,
     VoteRow,
 )
+from app.models.backtest import BacktestRunRow
 from app.models.market import (
     CandleRow,
     EconomicEventRow,
@@ -26,6 +27,7 @@ __all__ = [
     "AnalysisRunRow",
     "AnalystReportRow",
     "AppSetting",
+    "BacktestRunRow",
     "CandleRow",
     "ConsensusReportRow",
     "DebateMessageRow",

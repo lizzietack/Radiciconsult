@@ -363,31 +363,19 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
         f = engine.market_fill(o.side, ob, c)
         stop, target = float(o.plan["stop"]), _f(o.plan.get("target"))
         long_ = o.side == "buy"
-        risk_px = (f.price - stop) if long_ else (stop - f.price)
-        reward_px = None if target is None else ((target - f.price) if long_ else (f.price - target))
-        why = None
-        if risk_px <= 0:
-            why = f"price moved past the stop ({stop:.2f}) before the order could fill (fill {f.price:.2f})"
-        elif reward_px is not None and reward_px <= 0:
-            why = (
-                f"price moved past the target ({target:.2f}) before the order could fill (fill {f.price:.2f})"
-            )
-        rr = None if why or reward_px is None else reward_px / risk_px
-        if why is None and rr is not None and rr < s.risk_min_rr:
-            why = f"reward:risk at the fill price is {rr:.2f}, below the minimum {s.risk_min_rr}"
-        qty, note = (0.0, None)
-        if why is None:
-            qty, note = engine.size(
-                balance(db, a),
-                f.price,
-                stop,
-                s.risk_per_trade_pct,
-                s.paper_max_leverage,
-                s.paper_min_qty_oz,
-                c,
-            )
-            if qty == 0:
-                why = note
+        op = engine.open_check(
+            long_,
+            f,
+            stop,
+            target,
+            s.risk_min_rr,
+            balance(db, a),
+            s.risk_per_trade_pct,
+            s.paper_max_leverage,
+            s.paper_min_qty_oz,
+            c,
+        )
+        qty, rr, why, note = op.qty, op.rr, op.why, op.note
         if why:
             _reject(o, why)
             _event(db, "paper.rejected", f"Paper order rejected: {why}", {"order_id": str(o.id)}, "warning")
@@ -403,7 +391,7 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
         o.spread_cost, o.slippage, o.price_source = _d(f.spread_cost), _d(f.slippage), f.source
         if note:
             o.reason = note
-        risk_usd = qty * (risk_px + c.spread / 2 + c.slippage + 2 * c.commission_per_oz)
+        risk_usd = op.risk_usd
         pos = PaperPositionRow(
             account_id=a.id,
             entry_order_id=o.id,

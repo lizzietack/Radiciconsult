@@ -146,6 +146,21 @@ docker compose down -v           # DESTROYS database and redis volumes
   record changes its vote weight; default 20), `PREDICTION_SETTLE_MINUTES`, `PREDICTION_WAIT_HOURS`.
 - "Not checked: no price stored near …" means the price history has a gap there (the PC was off or asleep).
 
+## Backtesting (Phase 7)
+
+Open **Backtesting** (Trading section).
+
+1. **Load more history** once. It fetches up to 5000 H4 and H1 bars of XAUUSD (2 API credits); the
+   regular sync only keeps about 1000 bars per timeframe. A successful load can be repeated after 6 hours.
+2. **Rules**: choose the period (from "earliest backtest start" in the Stored history panel), a signal and
+   any settings to try, then **Run backtest**. It usually takes under a minute on the paper worker.
+3. **Decision replay**: choose a period with stored team decisions and the settings to try. The page lists
+   which decisions would have been different and compares the trades.
+
+Settings changed here apply to that run only; the live system keeps the values on the Settings page.
+Every run is stored and cannot be edited or deleted. A rules backtest uses a mechanical signal, not the AI
+team; read the notes shown with each result.
+
 ## Settings page
 
 - **Settings** in the sidebar. Risk limits, consensus thresholds, paper-trading costs and cost controls can be

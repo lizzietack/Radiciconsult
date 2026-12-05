@@ -105,6 +105,49 @@ def size(
 
 
 @dataclass(frozen=True)
+class Opening:
+    qty: float
+    rr: float | None  # reward:risk measured from the fill price
+    risk_usd: float  # loss if stopped, including the exit's costs
+    why: str | None  # reason the entry is refused, or None
+    note: str | None  # e.g. capped by leverage
+
+
+def open_check(
+    long_: bool,
+    f: Fill,
+    stop: float,
+    target: float | None,
+    min_rr: float,
+    equity: float,
+    risk_pct: float,
+    max_leverage: float,
+    min_qty: float,
+    c: Costs,
+) -> Opening:
+    """Checks made when an entry fills, before a position is opened: the stop and target must still be on
+    the right side of the fill, reward:risk from the fill must still meet the minimum, and the size must be
+    at least the minimum. Shared by the paper account and the backtest."""
+    risk_px = (f.price - stop) if long_ else (stop - f.price)
+    reward_px = None if target is None else ((target - f.price) if long_ else (f.price - target))
+    why = None
+    if risk_px <= 0:
+        why = f"price moved past the stop ({stop:.2f}) before the order could fill (fill {f.price:.2f})"
+    elif reward_px is not None and reward_px <= 0:
+        why = f"price moved past the target ({target:.2f}) before the order could fill (fill {f.price:.2f})"
+    rr = None if why or reward_px is None else reward_px / risk_px
+    if why is None and rr is not None and rr < min_rr:
+        why = f"reward:risk at the fill price is {rr:.2f}, below the minimum {min_rr}"
+    qty, note = 0.0, None
+    if why is None:
+        qty, note = size(equity, f.price, stop, risk_pct, max_leverage, min_qty, c)
+        if qty == 0:
+            why = note
+    risk_usd = qty * (max(risk_px, 0) + c.spread / 2 + c.slippage + 2 * c.commission_per_oz)
+    return Opening(qty, rr, risk_usd, why, note)
+
+
+@dataclass(frozen=True)
 class Exit:
     ts: datetime
     price: float

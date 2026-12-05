@@ -1,6 +1,6 @@
 "use client";
 import {
-  Bell, CalendarDays, ChartCandlestick, ChartColumn, Coins, Cpu, LayoutDashboard, Menu, MessagesSquare, Newspaper,
+  Bell, CalendarDays, History, ChartCandlestick, ChartColumn, Coins, Cpu, LayoutDashboard, Menu, MessagesSquare, Newspaper,
   Scale, Settings, Users, Wallet, X, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { NAV } from "@/lib/nav";
 const ICON: Record<string, LucideIcon> = {
   "/": LayoutDashboard, "/gold": Coins, "/markets": ChartCandlestick, "/news": Newspaper, "/calendar": CalendarDays,
   "/analysts": Users, "/debate": MessagesSquare, "/consensus": Scale, "/models": Cpu, "/paper": Wallet,
-  "/performance": ChartColumn, "/alerts": Bell, "/settings": Settings,
+  "/performance": ChartColumn, "/backtest": History, "/alerts": Bell, "/settings": Settings,
 };
 const GROUPS = [...new Set(NAV.map((n) => n.group))];
 

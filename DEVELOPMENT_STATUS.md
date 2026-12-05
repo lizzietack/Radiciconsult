@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 2026-12-04 (UTC)
+Last updated: 2026-12-05 (UTC)
 
 | Phase | Status |
 |---|---|
@@ -10,7 +10,7 @@ Last updated: 2026-12-04 (UTC)
 | 4 Debate & consensus | **3 of 4 criteria met on real data (2026-12-04).** Disagreement, debate and reproducibility verified; the risk veto awaits a BUY/SELL proposal. Three defects found in real runs, all fixed. See "Phase 4" below. |
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
-| 7 Intelligence improvement | **Started (2026-12-04): prediction accountability built**, tested in the sandbox with simulated prices. Calibration feeds the vote. Backtesting and historical comparisons not started. See "Phase 7" below. |
+| 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). Dashboard notifications only. See "Alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
@@ -37,6 +37,63 @@ Last updated: 2026-12-04 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Backtesting (Phase 7, built 2026-12-05, at the user's request)
+
+### Implemented
+- **Rules backtest** (`app/backtest/engine.py`): walks stored XAUUSD H4 bars one close at a time, seeing only
+  bars that had closed. A mechanical signal gives the direction: H4 market structure or an EMA20/50 trend.
+  The AI analysts and Claude are **not** replayed, because a model asked about a past date may already know
+  what happened next, and re-running them costs model calls. Each signal then goes through the live code:
+  - `risk_legs`: stop at a multiple of the H4 ATR, target at the nearest H4 level;
+  - the consensus risk review (`decision._review`): minimum reward:risk, event blackout from stored
+    calendar events, extreme volatility;
+  - the paper engine (`open_check`, `market_fill`, `evaluate`, `rollovers`, `pnl`): spread, slippage, gaps,
+    target trade-through, swap, one position at a time, an opposite approval closes the position.
+  Both shared functions were extracted from the live code, so the backtest and the live system cannot drift
+  apart.
+- **Decision replay** (`app/backtest/replay.py`): recomputes each stored team decision from its saved inputs
+  with other settings (thresholds, minimum votes, maximum disagreement, minimum reward:risk, blackout, stop
+  multiple, Risk Officer veto, data-quality minimum), then trades the original and the changed approvals the
+  same way so the two can be compared.
+- **Stored results**: the `backtest_runs` table (migration 0012). A finished run cannot be changed or deleted
+  (database trigger). One run at a time; a run the worker did not finish is marked failed after 20 minutes.
+- **More history**: a button fetches up to 5000 H4 and H1 bars (one request each). A successful load can be
+  repeated after 6 hours; a failed one at once. The default backfill (1000 bars) gives only about 6 weeks of
+  H1, too little for a rules backtest, which needs 300 H4 bars before its start.
+- **Backtesting page** (Trading section): run either kind with settings that apply to that run only, see
+  the stored history, past runs, and results: return, trades, win rate, drawdown, gold's own move over the
+  period, counts of signals, vetoes and refused fills, the equity curve and the trade list. Every result
+  carries its notes and warnings (for example, when the event blackout could not be applied because no
+  events are stored for part of the period).
+
+### Differences from the live paper account (stated on every result)
+- Exits are checked on H1 bars (live uses M5): a stop and a target in the same hour count as the stop.
+- The entry is the open of the first H1 bar after the decision plus spread and slippage; the order delay
+  of a few seconds is below hourly resolution.
+- Rules backtests have no Risk Officer rating and no data-quality gate (only stored, validated bars are used).
+
+### Tested (sandbox)
+- Unit tests (14) with invented prices, including **no look-ahead**: changing prices after a date leaves
+  every trade closed before it unchanged. Also covered: fills at the next bar plus costs, vetoes, event
+  blackout, one position at a time, a replay with no change reproducing every stored decision, and the
+  stop-multiple and data-quality overrides.
+- Integration tests (7) on Postgres: a full rules run stored and then immutable, refusals of bad
+  parameters, not enough history, the history-load lock and wait, stale runs.
+- Through the real API and worker: a rules run on the empty sandbox fails with "no stored H1 bars"; a replay
+  of the 4 stored sandbox decisions (all NO TRADE, data rejected) runs and gives the replayed reasons; the
+  history load reaches Twelve Data's client and records "not configured".
+- Browser tests: 3 new (real stack: proxy refuses cross-origin and invalid runs, a run from the page ends
+  in a real state; mocked: rules and replay results). Full suite 33 passed, 2 skipped. Backend 335 passed.
+
+### Not yet verified: please read
+- **Not yet run on real stored history.** On your PC: press "Load more history", then run a rules backtest.
+- Results are a historical simulation of mechanical rules. They are not evidence of how the AI team
+  would have done, and past results do not predict future ones.
+- With few stored decisions, a replay can only show which decisions would change, not a meaningful
+  performance difference.
 
 ---
 

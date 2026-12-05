@@ -26,6 +26,7 @@ celery_app = Celery(
         "app.workers.paper_tasks",
         "app.workers.prediction_tasks",
         "app.workers.alert_tasks",
+        "app.workers.backtest_tasks",
         "app.workers.signals",
     ],
 )
@@ -135,6 +136,7 @@ celery_app.conf.update(
         # Light, database-only jobs share the paper worker.
         "hq.predictions.*": {"queue": "paper"},
         "hq.alerts.*": {"queue": "paper"},
+        "hq.backtest.*": {"queue": "paper"},
     },
     task_acks_late=True,
     # An analyst run can take over an hour on a CPU-only machine; without this, Redis would hand the

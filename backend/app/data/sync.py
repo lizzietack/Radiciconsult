@@ -169,6 +169,33 @@ async def backfill_missing(pause_seconds: float = 62.0) -> dict:
     return {"ok": all(v == "ok" for v in done.values()), "backfilled": done}
 
 
+async def load_history(timeframes: tuple[str, ...] = ("H4", "H1"), count: int = 5000) -> dict:
+    """Fetch the longest history one request allows for XAUUSD (for backtests). Stored bars are upserted,
+    so this only adds older bars; complete stored bars are never overwritten. One API credit per timeframe."""
+    provider = market_provider()
+    try:
+        client = _market_client()
+    except ProviderError as e:
+        return _fail(provider, "history", e)
+    results = {}
+    try:
+        for tf in timeframes:
+            candles = await client.candles("XAUUSD", tf, count=count)
+            with session_scope() as db:
+                res = ingest.store_candles(db, candles, datetime.now(UTC)) if candles else {"stored": 0}
+            results[tf] = {
+                "received": len(candles),
+                "stored": res.get("stored", 0),
+                "rejected": res.get("rejected", 0),
+            }
+    except ProviderError as e:
+        return _fail(provider, "history", e)
+    finally:
+        await client.aclose()
+    status.record(provider, "history", "ok", records=sum(r["stored"] for r in results.values()))
+    return {"ok": True, "results": results}
+
+
 async def sync_macro(lookback_days: int = 3650) -> dict:
     s = get_settings()
     try:

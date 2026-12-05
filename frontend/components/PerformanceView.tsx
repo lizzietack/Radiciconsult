@@ -16,7 +16,7 @@ function points(rows: { at: string; v: number }[]) {
 }
 
 /** A single-series step line: the balance changes only when a trade closes. Hover shows the value. */
-function StepChart({ rows, color, testId, suffix = "" }: { rows: { at: string; v: number }[]; color: string; testId: string; suffix?: string }) {
+export function StepChart({ rows, color, testId, suffix = "" }: { rows: { at: string; v: number }[]; color: string; testId: string; suffix?: string }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!el.current) return;

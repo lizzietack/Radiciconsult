@@ -14,6 +14,7 @@ export const NAV: NavItem[] = [
   { href: "/models", label: "Model Management", phase: 3, group: "AI team", description: "Model registry and routing" },
   { href: "/paper", label: "Paper Trading", phase: 6, group: "Trading", description: "Virtual account and simulated fills" },
   { href: "/performance", label: "Performance Analytics", phase: 6, group: "Trading", description: "Prediction accuracy, equity and drawdown" },
+  { href: "/backtest", label: "Backtesting", phase: 7, group: "Trading", description: "Rules on stored history; decision replay" },
   { href: "/alerts", label: "Alerts", phase: 7, group: "System", description: "Alert history and rule settings" },
   { href: "/settings", label: "Settings", phase: 8, group: "System", description: "Risk limits, providers and models" },
 ];

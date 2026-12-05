@@ -241,3 +241,44 @@ export type SettingsData = {
   };
   history: SettingChange[];
 };
+
+// ---------- Phase 7: backtesting ----------
+export type BtSetting = { key: string; label: string; help: string; kind: "number" | "int" | "bool" | "choice"; min: number | null; max: number | null; unit: string; choices: string[]; value: unknown };
+export type BtRange = { bars: number; first: string | null; last: string | null };
+export type BtCoverage = {
+  provider: string; H1: BtRange; H4: BtRange;
+  events: { count: number; first: string | null; last: string | null };
+  decisions: { count: number; first: string | null; last: string | null };
+  rules_earliest_start: string | null; history_loaded_at: string | null; history_bars_per_request: number;
+  history_last: { ok: boolean; error?: string; detail?: string; results?: Record<string, { received: number; stored: number; rejected: number }>; finished_at: string } | null;
+};
+export type BtOptions = {
+  signals: { key: string; description: string }[]; rules_settings: BtSetting[]; replay_settings: BtSetting[];
+  costs: Record<string, number>; starting_balance: number; current: Record<string, unknown>;
+};
+export type BtRunSummary = {
+  id: string; created_at: string; kind: "rules" | "replay"; status: "queued" | "running" | "done" | "failed";
+  params: { start: string; end: string; signal?: string; starting_balance: number; settings: Record<string, unknown>; changed: string[]; costs: Record<string, number> };
+  error: string | null; started_at: string | null; finished_at: string | null;
+  headline?: { trades?: number; return_pct?: number; max_drawdown_pct?: number; changed?: number; decisions?: number; original_return_pct?: number; replayed_return_pct?: number };
+};
+export type BtTrade = {
+  side: "long" | "short"; decided_at: string; opened_at: string; closed_at: string; qty: number; entry_price: number; exit_price: number;
+  stop: number; target: number | null; planned_rr: number | null; rr_at_fill: number | null; risk_usd: number; exit_reason: string;
+  gross_pnl: number; execution_cost: number; commission: number; swap: number; net_pnl: number; r_multiple: number | null; balance_after: number; decision_id?: string;
+};
+export type BtReport = {
+  summary: PaperSummary & { final_balance: number }; return_pct: number;
+  equity_curve: { at: string; equity: number }[];
+  drawdown: { max_usd: number; max_pct: number; current_pct: number; series: { at: string; drawdown_pct: number }[] };
+  counts: Record<string, number>; vetoes: Record<string, number>; rejections: Record<string, number>;
+  trades: BtTrade[]; open_at_end: BtTrade | null; buy_and_hold: { from: number; to: number; change_pct: number } | null;
+};
+export type BtRulesResult = BtReport & { period: { start: string; end: string }; signal: { key: string; description: string }; warnings: string[]; notes: string[] };
+export type BtReplayResult = {
+  decisions: { id: string; at: string; original: string; replayed?: string; changed?: boolean; why?: string; error?: string }[];
+  changed: number; could_not_replay: number; original: BtReport; replayed: BtReport;
+  period: { start: string; end: string }; overrides: Record<string, unknown>; warnings: string[]; notes: string[];
+};
+export type BtRun = BtRunSummary & { result: BtRulesResult | BtReplayResult | null };
+export type BtOverview = { runs: BtRunSummary[]; coverage: BtCoverage; options: BtOptions };

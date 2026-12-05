@@ -192,6 +192,7 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 
 **Settings (as built, migration 0011)**
 * `settings_changes` *(append-only)* — id, changed_at, key, old_value, new_value, action `set|reset`, source. Current overrides of the dashboard-editable settings are in `app_settings` (`settings.overrides`); the `.env` value is the default. Each process applies them before every task and API request (`app/core/runtime.py`).
+* `backtest_runs` — id, created_at, kind `rules|replay`, status `queued|running|done|failed`, params (every value used, including costs), result, error, started_at, finished_at. A trigger refuses deletes, changes to the parameters, and any change once a run is `done` or `failed`. Code in `app/backtest/` (engine, replay, service); the job `hq.backtest.run` runs on the paper worker and reads only stored data. Loading more history is the market-worker job `hq.market.load_history`.
 
 **Cross-cutting**: `audit_log` *(immutable)* (actor, action, resource, ts, payload): not built.
 

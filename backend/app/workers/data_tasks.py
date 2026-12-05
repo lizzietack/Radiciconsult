@@ -33,6 +33,18 @@ def sync_calendar() -> dict:
     return asyncio.run(sync.sync_calendar())
 
 
+@celery_app.task(name="hq.market.load_history", soft_time_limit=240, time_limit=300)
+def load_history() -> dict:
+    """Up to 5000 H4 and H1 bars of XAUUSD for backtests (requested from the Backtesting page)."""
+    from app.backtest.service import record_history
+    from app.db.session import session_scope
+
+    res = asyncio.run(sync.load_history())
+    with session_scope() as db:
+        record_history(db, {k: v for k, v in res.items() if k in ("ok", "error", "detail", "results")})
+    return res
+
+
 @celery_app.task(name="hq.market.backfill_missing", soft_time_limit=900, time_limit=960)
 def backfill_missing() -> dict:
     return asyncio.run(sync.backfill_missing())

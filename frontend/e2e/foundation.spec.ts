@@ -2,10 +2,10 @@ import { expect, test } from "@playwright/test";
 
 const SECTIONS = [
   "Overview", "Gold Intelligence", "Live Markets", "AI Analyst Team", "Debate Room", "Consensus Centre",
-  "News Intelligence", "Economic Calendar", "Paper Trading", "Performance Analytics", "Model Management", "Alerts", "Settings",
+  "News Intelligence", "Economic Calendar", "Paper Trading", "Performance Analytics", "Model Management", "Backtesting", "Alerts", "Settings",
 ];
 
-test("navigation exposes all twelve sections and Alerts", async ({ page }) => {
+test("navigation exposes every section", async ({ page }) => {
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const s of SECTIONS) await expect(nav.getByRole("link", { name: s, exact: true })).toBeVisible();
