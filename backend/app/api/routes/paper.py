@@ -3,9 +3,10 @@ an API call, and nothing here can reach a broker."""
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.data import instruments
 from app.db.session import get_db
 from app.paper import service
 
@@ -14,8 +15,10 @@ DbDep = Annotated[Session, Depends(get_db)]
 
 
 @router.get("/account")
-def account(db: DbDep) -> dict:
-    return service.view(db)
+def account(db: DbDep, symbol: Annotated[str, Query(pattern="^[A-Z]{6}$")] = "XAUUSD") -> dict:
+    if symbol != "XAUUSD" and symbol not in instruments.SELECTABLE:
+        raise HTTPException(404, f"{symbol} is not a paper-traded market")
+    return service.view(db, symbol)
 
 
 @router.get("/positions")

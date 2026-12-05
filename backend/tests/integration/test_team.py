@@ -118,7 +118,7 @@ def fake_chat(prompts: list, fail: dict | None = None):
     fail = fail or {}
 
     def fn(spec, system, messages, schema, max_tokens):
-        title = system.split("You are the ")[1].split(" in a gold")[0]
+        title = system.split("You are the ")[1].split(" in a research team")[0]
         prompts.append({"title": title, "system": system, "user": messages[0]["content"], "n": len(messages)})
         if title in fail and fail[title] > 0:
             fail[title] -= 1

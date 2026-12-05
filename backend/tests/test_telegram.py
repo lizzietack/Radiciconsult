@@ -133,6 +133,14 @@ def test_logs_never_show_the_token():
 
     from app.core.logging import RedactTelegramToken
 
-    rec = logging.LogRecord("httpx", 20, "", 0, 'HTTP Request: POST %s "200"', (f"https://api.telegram.org/bot{TOKEN}/sendMessage",), None)
+    rec = logging.LogRecord(
+        "httpx",
+        20,
+        "",
+        0,
+        'HTTP Request: POST %s "200"',
+        (f"https://api.telegram.org/bot{TOKEN}/sendMessage",),
+        None,
+    )
     RedactTelegramToken().filter(rec)
     assert TOKEN not in rec.getMessage() and "/bot<token>/sendMessage" in rec.getMessage()

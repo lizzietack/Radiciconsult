@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.data import queries
+from app.data import instruments, queries
 from app.models import (
     CandleRow,
     ConsensusReportRow,
@@ -34,8 +34,28 @@ ACCOUNT = "default"
 D = Decimal
 
 
-def costs() -> engine.Costs:
+def _contract(symbol: str) -> instruments.Contract:
+    c = instruments.get(symbol).contract
+    if c is None:
+        raise ValueError(f"{symbol} has no paper-trading contract")
+    return c
+
+
+def costs(symbol: str = "XAUUSD") -> engine.Costs:
+    """Gold's costs are the dashboard-editable PAPER_* settings; other markets use their contract's fixed
+    assumptions (stated on the Paper page)."""
     s = get_settings()
+    if symbol != "XAUUSD":
+        k = _contract(symbol)
+        return engine.Costs(
+            spread=k.spread,
+            slippage=k.slippage,
+            commission_per_oz=0.0,
+            swap_long_per_oz=k.swap_long,
+            swap_short_per_oz=k.swap_short,
+            latency_seconds=s.paper_latency_seconds,
+            tp_trade_through=k.tp_trade_through,
+        )
     return engine.Costs(
         spread=s.paper_spread_usd,
         slippage=s.paper_slippage_usd,
@@ -47,8 +67,47 @@ def costs() -> engine.Costs:
     )
 
 
-def assumptions() -> dict:
+def _min_qty(symbol: str) -> float:
+    return get_settings().paper_min_qty_oz if symbol == "XAUUSD" else _contract(symbol).min_qty
+
+
+def _fx(symbol: str, price: float) -> float:
+    return instruments.usd_per_quote(symbol, price)
+
+
+def _fmt(symbol: str, x: float | None) -> str:
+    return instruments.fmt_price(symbol, x)
+
+
+def assumptions(symbol: str = "XAUUSD") -> dict:
     s = get_settings()
+    if symbol != "XAUUSD":
+        k = _contract(symbol)
+        inst = instruments.get(symbol)
+        return {
+            "instrument": symbol,
+            "unit": k.unit,
+            "price_currency": "USDT" if inst.asset_class == "crypto" else inst.quote,
+            "spread": k.spread,
+            "slippage": k.slippage,
+            "tp_trade_through": k.tp_trade_through,
+            "commission_per_unit": 0.0,
+            "swap_long_per_unit_night": k.swap_long,
+            "swap_short_per_unit_night": k.swap_short,
+            "rollover": "17:00 New York, Wednesday counts 3" if k.rollover == "ny" else "00:00 UTC daily",
+            "qty_step": k.qty_step,
+            "min_qty": k.min_qty,
+            "latency_seconds": s.paper_latency_seconds,
+            "order_ttl_minutes": s.paper_order_ttl_minutes,
+            "signal_max_age_minutes": s.paper_signal_max_age_minutes,
+            "max_hold": "the decision's horizon (4 h, 1 day, 3 days or 1 week)",
+            "max_hold_hours": s.paper_max_hold_hours,
+            "max_leverage": s.paper_max_leverage,
+            "risk_per_trade_pct": s.risk_per_trade_pct,
+            "min_rr": s.risk_min_rr,
+            "partial_fills": "not modelled (all-or-nothing orders)",
+            "note": "fixed assumptions for this market; real costs differ by broker",
+        }
     return {
         "spread_usd": s.paper_spread_usd,
         "slippage_usd": s.paper_slippage_usd,
@@ -95,7 +154,7 @@ def _d(x: float | None) -> Decimal | None:
 def observations(db: Session, symbol: str, since: datetime) -> list[engine.Obs]:
     """Quotes, and the opens of complete M5 bars, from `since` on."""
     out = []
-    provider = queries.primary_provider()
+    provider = queries.primary_provider(symbol)
     for q in db.scalars(
         select(QuoteRow)
         .where(
@@ -119,7 +178,7 @@ def observations(db: Session, symbol: str, since: datetime) -> list[engine.Obs]:
 
 def bars(db: Session, symbol: str, since: datetime, provider: str | None = None) -> list[engine.Bar]:
     """Complete M5 bars from `since` on (M15 if no M5 is stored for the period)."""
-    provider = provider or queries.primary_provider()
+    provider = provider or queries.primary_provider(symbol)
     for tf in ("M5", "M15"):
         rows = db.scalars(
             select(CandleRow)
@@ -147,7 +206,7 @@ def last_obs(db: Session, symbol: str) -> engine.Obs | None:
         select(QuoteRow)
         .where(
             QuoteRow.instrument == symbol,
-            QuoteRow.provider == queries.primary_provider(),
+            QuoteRow.provider == queries.primary_provider(symbol),
             QuoteRow.validation_status != "rejected",
         )
         .order_by(QuoteRow.ts.desc())
@@ -158,7 +217,7 @@ def last_obs(db: Session, symbol: str) -> engine.Obs | None:
         .where(
             CandleRow.instrument == symbol,
             CandleRow.timeframe == "M5",
-            CandleRow.provider == queries.primary_provider(),
+            CandleRow.provider == queries.primary_provider(symbol),
             CandleRow.validation_status != "rejected",
         )
         .order_by(CandleRow.ts.desc())
@@ -287,9 +346,18 @@ def _new_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime) -> 
 def _close(
     db: Session, pos: PaperPositionRow, ts, price: float, mid: float, reason: str, c: engine.Costs
 ) -> None:
-    nights = engine.rollovers(pos.opened_at, ts)
+    sym = pos.instrument
+    nights = engine.rollovers(pos.opened_at, ts, _contract(sym).rollover)
     p = engine.pnl(
-        pos.side, float(pos.qty), float(pos.entry_price), price, float(pos.entry_mid), mid, nights, c
+        pos.side,
+        float(pos.qty),
+        float(pos.entry_price),
+        price,
+        float(pos.entry_mid),
+        mid,
+        nights,
+        c,
+        _fx(sym, price),
     )
     pos.status, pos.closed_at, pos.exit_price, pos.exit_mid, pos.exit_reason = (
         "closed",
@@ -305,7 +373,7 @@ def _close(
     _event(
         db,
         "paper.exit",
-        f"Paper {pos.side} closed ({reason}) at {price:.2f}: net {p['net_pnl']:+.2f} USD{r}",
+        f"Paper {sym} {pos.side} closed ({reason}) at {_fmt(sym, price)}: net {p['net_pnl']:+.2f} USD{r}",
         {"position_id": str(pos.id), **p, "nights": nights},
     )
 
@@ -345,7 +413,7 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
             o.status, o.filled_at, o.fill_price, o.fill_mid = "filled", f.ts, _d(f.price), _d(f.mid)
             o.spread_cost, o.slippage, o.price_source = _d(f.spread_cost), _d(f.slippage), f.source
             _close(db, pos, f.ts, f.price, f.mid, "opposite_signal", c)
-            log.append(f"closed {pos.side} on the opposite decision at {f.price:.2f}")
+            log.append(f"closed {pos.side} on the opposite decision at {_fmt(symbol, f.price)}")
             continue
 
         if ob is None or _open_position(db, a, symbol) is not None:
@@ -363,6 +431,7 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
         f = engine.market_fill(o.side, ob, c)
         stop, target = float(o.plan["stop"]), _f(o.plan.get("target"))
         long_ = o.side == "buy"
+        k = _contract(symbol)
         op = engine.open_check(
             long_,
             f,
@@ -372,8 +441,12 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
             balance(db, a),
             s.risk_per_trade_pct,
             s.paper_max_leverage,
-            s.paper_min_qty_oz,
+            _min_qty(symbol),
             c,
+            k.qty_step,
+            _fx(symbol, f.price),
+            k.unit,
+            instruments.get(symbol).price_decimals,
         )
         qty, rr, why, note = op.qty, op.rr, op.why, op.note
         if why:
@@ -409,17 +482,18 @@ def _fill_orders(db: Session, a: PaperAccountRow, symbol: str, now: datetime, c:
             opened_at=f.ts,
             max_hold_until=f.ts + timedelta(hours=hold_hours(o.plan)),
             status="open",
-            assumptions=assumptions(),
+            assumptions=assumptions(symbol),
         )
         db.add(pos)
         db.flush()
         _event(
             db,
             "paper.entry",
-            f"Paper {pos.side} {qty:.2f} oz opened at {f.price:.2f} (stop {stop:.2f}, target {target if target is None else f'{target:.2f}'})",
+            f"Paper {symbol} {pos.side} {qty:g} {k.unit} opened at {_fmt(symbol, f.price)} "
+            f"(stop {_fmt(symbol, stop)}, target {_fmt(symbol, target)})",
             {"position_id": str(pos.id), "order_id": str(o.id), "consensus_id": str(o.consensus_id)},
         )
-        log.append(f"opened {pos.side} {qty:.2f} oz at {f.price:.2f}")
+        log.append(f"opened {pos.side} {qty:g} {k.unit} at {_fmt(symbol, f.price)}")
     return log
 
 
@@ -443,7 +517,7 @@ def _manage(db: Session, a: PaperAccountRow, symbol: str, c: engine.Costs) -> li
         )
         if ex:
             _close(db, pos, ex.ts, ex.price, ex.mid, ex.reason, c)
-            log.append(f"closed {pos.side} ({ex.reason}) at {ex.price:.2f}")
+            log.append(f"closed {pos.side} ({ex.reason}) at {_fmt(symbol, ex.price)}")
     return log
 
 
@@ -453,7 +527,7 @@ def tick(db: Session, symbol: str = "XAUUSD", now: datetime | None = None) -> di
         return {"status": "disabled"}
     now = now or datetime.now(UTC)
     a = account(db)
-    c = costs()
+    c = costs(symbol)
     log = _new_orders(db, a, symbol, now)
     log += _fill_orders(db, a, symbol, now, c)
     log += _manage(db, a, symbol, c)
@@ -473,6 +547,7 @@ def serialize_position(
         "instrument": p.instrument,
         "side": p.side,
         "qty": float(p.qty),
+        "unit": _contract(p.instrument).unit,
         "entry_price": float(p.entry_price),
         "entry_mid": float(p.entry_mid),
         "stop": float(p.stop),
@@ -494,8 +569,10 @@ def serialize_position(
         "r_multiple": p.r_multiple,
     }
     if p.status == "open" and o is not None and c is not None:
-        nights = engine.rollovers(p.opened_at, o.ts)
-        out["floating_pnl"] = engine.floating(p.side, float(p.qty), float(p.entry_price), o, nights, c)
+        nights = engine.rollovers(p.opened_at, o.ts, _contract(p.instrument).rollover)
+        out["floating_pnl"] = engine.floating(
+            p.side, float(p.qty), float(p.entry_price), o, nights, c, _fx(p.instrument, o.mid)
+        )
         out["mark"] = {"price": o.mid, "at": o.ts.isoformat(), "source": o.source}
     return out
 
@@ -524,12 +601,25 @@ def serialize_order(o: PaperOrderRow) -> dict:
 
 def view(db: Session, symbol: str = "XAUUSD") -> dict:
     a = account(db)
-    c = costs()
+    c = costs(symbol)
     o = last_obs(db, symbol)
     bal = balance(db, a)
     pos = _open_position(db, a, symbol)
     open_view = serialize_position(pos, o, c) if pos else None
+    # One account is shared by every market: equity counts the floating P&L of all open positions.
     floating_pnl = (open_view or {}).get("floating_pnl", 0.0) or 0.0
+    others = []
+    for p in db.scalars(
+        select(PaperPositionRow).where(
+            PaperPositionRow.account_id == a.id,
+            PaperPositionRow.status == "open",
+            PaperPositionRow.instrument != symbol,
+        )
+    ).all():
+        v = serialize_position(p, last_obs(db, p.instrument), costs(p.instrument))
+        floating_pnl += v.get("floating_pnl", 0.0) or 0.0
+        others.append(v)
+    floating_pnl = round(floating_pnl, 2)
     return {
         "account": {
             "id": str(a.id),
@@ -542,17 +632,23 @@ def view(db: Session, symbol: str = "XAUUSD") -> dict:
             "return_pct": round((bal + floating_pnl) / float(a.starting_balance) * 100 - 100, 2),
         },
         "enabled": get_settings().paper_trading_enabled,
+        "instrument": symbol,
+        "unit": _contract(symbol).unit,
+        "price_decimals": instruments.get(symbol).price_decimals,
         "open_position": open_view,
+        "other_open_positions": others,
         "pending_orders": [
             serialize_order(x)
             for x in db.scalars(
                 select(PaperOrderRow).where(
-                    PaperOrderRow.account_id == a.id, PaperOrderRow.status == "pending"
+                    PaperOrderRow.account_id == a.id,
+                    PaperOrderRow.status == "pending",
+                    PaperOrderRow.instrument == symbol,
                 )
             ).all()
         ],
         "mark": {"price": o.mid, "at": o.ts.isoformat(), "source": o.source} if o else None,
-        "assumptions": assumptions(),
+        "assumptions": assumptions(symbol),
         "account_assumptions": a.assumptions,
     }
 

@@ -304,7 +304,7 @@ def test_data_stale_at_decision_forces_no_trade(db, fake_redis, monkeypatch):  #
 
     def chat(spec, system, messages, schema, max_tokens):
         # the quote feed stops while the team works: by decision time the quote is too old
-        monkeypatch.setattr(graph.snapshot, "quote_max_age", lambda: timedelta(seconds=-1))
+        monkeypatch.setattr(graph.snapshot, "quote_max_age", lambda *a: timedelta(seconds=-1))
         return base(spec, system, messages, schema, max_tokens)
 
     out = team.run(db, SYM, router=router(db, chat), judge_client=FakeClient(json.dumps(GOOD)))

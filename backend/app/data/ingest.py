@@ -13,8 +13,8 @@ from app.models import CandleRow, EconomicEventRow, MacroObservationRow, NewsIte
 
 
 def volume_type(provider: str) -> str:
-    """OANDA reports tick volume; Twelve Data has no volume for OTC forex/metals."""
-    return "tick" if provider == "oanda" else "none"
+    """OANDA and MT5 report tick volume; Binance exchange volume; Twelve Data none for OTC forex/metals."""
+    return {"oanda": "tick", "mt5": "tick", "binance": "exchange"}.get(provider, "none")
 
 
 def store_candles(db: Session, candles: list[Candle], now: datetime) -> dict:

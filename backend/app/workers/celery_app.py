@@ -83,7 +83,24 @@ def build_schedule(
     }
     if data_sync_enabled:
         sched |= _data_schedule(market_provider)
+    if data_sync_enabled:
+        # Switched-on markets besides gold (MT5 forex, Binance crypto): no credit limits, so poll freely.
+        sched["markets-quotes"] = {
+            "task": "hq.market.sync_markets_quotes",
+            "schedule": 60.0,
+            "options": {"expires": 55},
+        }
+        sched["markets-candles"] = {
+            "task": "hq.market.sync_markets_candles",
+            "schedule": 300.0,
+            "options": {"expires": 280},
+        }
     if paper_trading_enabled:
+        sched["paper-tick-markets"] = {
+            "task": "hq.paper.tick_markets",
+            "schedule": 60.0,
+            "options": {"expires": 55},
+        }
         # Stored data only (no API calls): fill simulated orders and manage the paper position.
         sched["paper-tick-XAUUSD"] = {
             "task": "hq.paper.tick",
@@ -92,6 +109,11 @@ def build_schedule(
             "options": {"expires": 55},
         }
     if prediction_scoring_enabled:
+        sched["predictions-score-markets"] = {
+            "task": "hq.predictions.score_markets",
+            "schedule": 300.0,
+            "options": {"expires": 280},
+        }
         # Stored data only: check judgements whose horizon has ended against the real price.
         sched["predictions-score-XAUUSD"] = {
             "task": "hq.predictions.score",
@@ -100,6 +122,11 @@ def build_schedule(
             "options": {"expires": 280},
         }
     if alerts_enabled:
+        sched["alerts-scan-markets"] = {
+            "task": "hq.alerts.scan_markets",
+            "schedule": 60.0,
+            "options": {"expires": 55},
+        }
         # Stored data only: run the alert rules and store new alerts for the dashboard.
         sched["alerts-scan-XAUUSD"] = {
             "task": "hq.alerts.scan",

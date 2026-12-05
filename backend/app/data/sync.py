@@ -16,8 +16,10 @@ from app.data.instruments import INSTRUMENTS
 from app.data.macro_series import MACRO_SERIES
 from app.data.market_hours import is_open
 from app.data.providers.base import ProviderError, ProviderNotConfigured
+from app.data.providers.binance import BinanceClient
 from app.data.providers.finnhub import FinnhubClient
 from app.data.providers.fred import FredClient
+from app.data.providers.mt5 import Mt5Client
 from app.data.providers.oanda import OandaClient
 from app.data.providers.twelvedata import TwelveDataClient
 from app.data.timeframes import TIMEFRAMES
@@ -56,8 +58,33 @@ def market_provider() -> str:
     return get_settings().market_data_provider
 
 
+def _mt5() -> Mt5Client:
+    s = get_settings()
+    return Mt5Client(
+        s.mt5_bridge_url, s.mt5_bridge_token.get_secret_value(), s.mt5_symbols, s.provider_timeout_seconds
+    )
+
+
+def client_for(provider: str):
+    if provider == "twelvedata":
+        return _twelvedata()
+    if provider == "oanda":
+        return _oanda()
+    if provider == "mt5":
+        return _mt5()
+    if provider == "binance":
+        return BinanceClient(get_settings().provider_timeout_seconds)
+    raise ValueError(f"unknown provider {provider!r}")
+
+
 def _market_client():
-    return _twelvedata() if market_provider() == "twelvedata" else _oanda()
+    return client_for(market_provider())
+
+
+def provider_for(symbol: str) -> str:
+    from app.data.queries import primary_provider
+
+    return primary_provider(symbol)
 
 
 def _fail(provider: str, job: str, e: ProviderError) -> dict:
@@ -74,7 +101,12 @@ def market_symbols(provider: str | None = None) -> list[str]:
     s = get_settings()
     provider = provider or market_provider()
     wanted = s.twelvedata_symbols if provider == "twelvedata" else s.market_instruments
-    return [sym for sym in wanted if provider in INSTRUMENTS[sym].provider_symbols]
+    # Only the symbols this provider is the price source for (forex comes from MT5, crypto from Binance).
+    return [
+        sym
+        for sym in wanted
+        if provider in INSTRUMENTS[sym].provider_symbols and provider_for(sym) == provider
+    ]
 
 
 def _recently_open(symbol: str, now: datetime) -> bool:
@@ -85,16 +117,30 @@ def _recently_open(symbol: str, now: datetime) -> bool:
 async def sync_candles(
     timeframes: list[str], symbols: list[str] | None = None, *, skip_when_closed: bool = False
 ) -> dict:
-    provider = market_provider()
+    """Without symbols: gold's provider and symbols, as scheduled. With symbols: each from its own source."""
+    if symbols is None:
+        return await _sync_candles(market_provider(), timeframes, market_symbols(), skip_when_closed)
+    by: dict[str, list[str]] = {}
+    for sym in symbols:
+        by.setdefault(provider_for(sym), []).append(sym)
+    outs = [await _sync_candles(p, timeframes, syms, skip_when_closed) for p, syms in by.items()]
+    if len(outs) == 1:
+        return outs[0]
+    return {"ok": all(o.get("ok") for o in outs), "by_provider": dict(zip(by, outs, strict=True))}
+
+
+async def _sync_candles(
+    provider: str, timeframes: list[str], symbols: list[str], skip_when_closed: bool
+) -> dict:
     job = "candles:" + ",".join(timeframes)
     try:
-        client = _market_client()
+        client = client_for(provider)
     except ProviderError as e:
         return _fail(provider, job, e)
     results = {}
     now = datetime.now(UTC)
     try:
-        for sym in symbols or market_symbols(provider):
+        for sym in symbols:
             for tf in timeframes:
                 with session_scope() as db:
                     last = ingest.latest_candle_ts(db, sym, tf, provider)
@@ -122,28 +168,47 @@ async def sync_candles(
     return {"ok": True, "results": results}
 
 
-async def sync_quotes(*, skip_when_closed: bool = False) -> dict:
-    provider = market_provider()
+async def sync_quotes(symbols: list[str] | None = None, *, skip_when_closed: bool = False) -> dict:
+    """Without symbols: gold's provider and symbols. With symbols: each from its own source."""
     now = datetime.now(UTC)
-    symbols = market_symbols(provider)
+    if symbols is None:
+        symbols = market_symbols()
     if skip_when_closed:
         symbols = [s for s in symbols if _recently_open(s, now)]
         if not symbols:
             return {"ok": True, "skipped": "market_closed"}
-    try:
-        client = _market_client()
-    except ProviderError as e:
-        return _fail(provider, "quotes", e)
-    try:
-        quotes = await client.quotes(symbols)
-    except ProviderError as e:
-        return _fail(provider, "quotes", e)
-    finally:
-        await client.aclose()
-    with session_scope() as db:
-        res = ingest.store_quotes(db, quotes, datetime.now(UTC))
-    status.record(provider, "quotes", "ok", records=res["stored"])
-    return {"ok": True, **res}
+    by: dict[str, list[str]] = {}
+    for sym in symbols:
+        by.setdefault(provider_for(sym), []).append(sym)
+    outs = {}
+    for provider, syms in by.items():
+        try:
+            client = client_for(provider)
+        except ProviderError as e:
+            outs[provider] = _fail(provider, "quotes", e)
+            continue
+        try:
+            quotes = await client.quotes(syms)
+        except ProviderError as e:
+            outs[provider] = _fail(provider, "quotes", e)
+            continue
+        finally:
+            await client.aclose()
+        with session_scope() as db:
+            res = ingest.store_quotes(db, quotes, datetime.now(UTC))
+        status.record(provider, "quotes", "ok", records=res["stored"])
+        outs[provider] = {"ok": True, **res}
+    if len(outs) == 1:
+        return next(iter(outs.values()))
+    return {"ok": bool(outs) and all(o.get("ok") for o in outs.values()), "by_provider": outs}
+
+
+async def sync_market(symbol: str) -> dict:
+    """Everything one market needs (all timeframes, then the quote), from its own source. Used when a market
+    is switched on, before an on-demand run, and by the periodic sync of switched-on markets."""
+    candles = await sync_candles(list(TIMEFRAMES), [symbol])
+    quote = await sync_quotes([symbol])
+    return {"ok": bool(candles.get("ok") and quote.get("ok")), "candles": candles, "quote": quote}
 
 
 async def backfill_missing(pause_seconds: float = 62.0) -> dict:
@@ -248,7 +313,7 @@ async def sync_calendar(days_ahead: int = 21) -> dict:
     return out
 
 
-async def sync_news(categories: tuple[str, ...] = ("general", "forex")) -> dict:
+async def sync_news(categories: tuple[str, ...] = ("general", "forex", "crypto")) -> dict:
     s = get_settings()
     try:
         client = FinnhubClient(s.finnhub_api_key.get_secret_value(), s.provider_timeout_seconds)

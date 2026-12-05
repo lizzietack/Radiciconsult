@@ -28,11 +28,11 @@ QUOTE_MAX_AGE = timedelta(seconds=90)  # OANDA, polled every 15 s
 TWELVEDATA_QUOTE_MAX_AGE = timedelta(seconds=420)  # Twelve Data, polled every 5 min (credit budget)
 
 
-def quote_max_age() -> timedelta:
+def quote_max_age(symbol: str | None = None) -> timedelta:
     s = get_settings()
     if s.quote_max_age_seconds > 0:
         return timedelta(seconds=s.quote_max_age_seconds)
-    return TWELVEDATA_QUOTE_MAX_AGE if s.market_data_provider == "twelvedata" else QUOTE_MAX_AGE
+    return TWELVEDATA_QUOTE_MAX_AGE if queries.primary_provider(symbol) == "twelvedata" else QUOTE_MAX_AGE
 
 
 def build(db: Session, symbol: str) -> MarketSnapshotRow:
@@ -43,7 +43,7 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
     payload: dict = {
         "instrument": symbol,
         "as_of": now.isoformat(),
-        "market_data_provider": queries.primary_provider(),
+        "market_data_provider": queries.primary_provider(symbol),
         "timeframes": {},
     }
 
@@ -76,7 +76,7 @@ def build(db: Session, symbol: str) -> MarketSnapshotRow:
     payload["quote"] = quote
     if quote is None:
         quality["blocking"].append("quote:missing")
-    elif quote["age_seconds"] > quote_max_age().total_seconds():
+    elif quote["age_seconds"] > quote_max_age(symbol).total_seconds():
         (quality["blocking"] if market_open else quality["warnings"]).append(
             f"quote:{'stale' if market_open else 'market_closed'}"
         )

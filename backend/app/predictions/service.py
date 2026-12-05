@@ -134,7 +134,7 @@ def _bars(db: Session, symbol: str, tf: str, start: datetime, end: datetime) -> 
         .where(
             CandleRow.instrument == symbol,
             CandleRow.timeframe == tf,
-            CandleRow.provider == queries.primary_provider(),
+            CandleRow.provider == queries.primary_provider(symbol),
             CandleRow.complete.is_(True),
             CandleRow.validation_status != "rejected",
             CandleRow.ts >= start,

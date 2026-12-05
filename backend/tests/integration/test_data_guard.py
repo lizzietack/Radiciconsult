@@ -45,7 +45,7 @@ def test_refresh_before_run_fetches_stale_inputs(db, monkeypatch):  # noqa: F811
         _seed_fresh(db)
         return {"ok": True}
 
-    async def fake_quotes(**_):
+    async def fake_quotes(*_, **__):
         called["quotes"] = True
         return {"ok": True}
 

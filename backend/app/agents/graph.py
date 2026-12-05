@@ -190,7 +190,7 @@ def _context(ctx: Ctx, reports: list[dict]) -> dict:
     stale = None
     if snap.data_quality.get("market_open"):
         q = next((q for q in queries.latest_quotes(db) if q["instrument"] == snap.instrument), None)
-        limit = snapshot.quote_max_age().total_seconds()
+        limit = snapshot.quote_max_age(snap.instrument).total_seconds()
         if q is None:
             stale = "no quote"
         elif q["age_seconds"] > limit:

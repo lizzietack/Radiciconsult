@@ -35,6 +35,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = [
   "integration: needs running postgres/redis (docker compose)",
   "live: calls real provider APIs (opt-in via LIVE_PROVIDER_TESTS=1)",
+  "class_providers: keep the real per-class price sources (crypto from Binance) in integration tests",
 ]
 
 [tool.ruff]

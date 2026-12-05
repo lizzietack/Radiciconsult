@@ -62,6 +62,8 @@ def _plan(side: str, risk: dict, judge: dict | None) -> dict | None:
         "reward_risk": leg["rr"],
         "stop_distance": risk.get("stop_distance"),
         "position_oz": risk.get("position_oz"),
+        # Only in runs made since forex and crypto were added; older stored decisions recompute unchanged.
+        **({"unit": risk["unit"]} if "unit" in risk else {}),
         "risk_usd": risk.get("risk_usd"),
         "notional_usd": risk.get("notional_usd"),
         "invalidation": (judge or {}).get("invalidation"),

@@ -15,8 +15,35 @@ TOPICS: dict[str, tuple[str, ...]] = {
     "dollar": ("dollar", "greenback", "dxy", "usd"),
     "yields": ("treasury", "yield", "bond"),
     "geopolitics": ("war", "sanction", "missile", "conflict", "tariff", "ceasefire", "invasion", "election"),
-    "central_banks": ("ecb", "boe", "bank of japan", "boj", "central bank", "pboc", "snb"),
+    "central_banks": (
+        "ecb",
+        "boe",
+        "bank of japan",
+        "boj",
+        "central bank",
+        "pboc",
+        "snb",
+        "rba",
+        "rbnz",
+        "bank of canada",
+        "reserve bank",
+    ),
+    "crypto": ("bitcoin", "btc", "ether", "ethereum", "crypto", "solana", "xrp", "ripple", "stablecoin"),
+    "fx": (
+        "euro",
+        "sterling",
+        "pound",
+        "yen",
+        "swiss franc",
+        "loonie",
+        "aussie",
+        "kiwi",
+        "forex",
+        "currency",
+    ),
 }
+# Which topics matter most to each kind of market (headlines with them are shown to its analysts first).
+MARKET_TOPICS = {"metal": ("gold",), "crypto": ("crypto",), "fx": ("fx", "central_banks", "dollar")}
 _WORD = re.compile(r"[^a-z0-9 ]+")
 
 

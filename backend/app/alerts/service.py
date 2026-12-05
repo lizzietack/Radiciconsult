@@ -12,16 +12,24 @@ from app.models import AlertRow, AppSetting
 
 log = logging.getLogger("app.alerts")
 READ_KEY = "alerts.read_through"
+# Rules about one market; the others (news, the calendar) are not tied to a market and run once.
+# Rules run per switched-on market. Paper-trade alerts are not among them: the paper account is shared, so
+# the gold scan reports every paper event once (their messages name the market).
+MARKET_RULES = frozenset(
+    {"price_move", "structure_change", "consensus_change", "high_disagreement", "invalidated"}
+)
 
 
-def scan(db: Session, symbol: str = "XAUUSD", now: datetime | None = None) -> dict:
+def scan(
+    db: Session, symbol: str = "XAUUSD", now: datetime | None = None, only: frozenset[str] | None = None
+) -> dict:
     """Run every enabled rule and store the alerts not raised before. Commits."""
     now = now or datetime.now(UTC)
     cfg = rules.config(db)
     created: list[AlertRow] = []
     errors: dict[str, str] = {}
     for key, fn in detect.DETECTORS.items():
-        if not cfg[key]["enabled"]:
+        if not cfg[key]["enabled"] or (only is not None and key not in only):
             continue
         try:
             with db.begin_nested():

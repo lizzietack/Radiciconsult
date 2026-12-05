@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     fred_api_key: SecretStr = Field(default=SecretStr(""))
     finnhub_api_key: SecretStr = Field(default=SecretStr(""))
     provider_timeout_seconds: float = 15.0
+    # Forex prices from MetaTrader 5 through the bridge on the host PC (bridge/mt5_bridge.py). Read-only.
+    mt5_bridge_url: str = "http://host.docker.internal:8765"
+    mt5_bridge_token: SecretStr = Field(default=SecretStr(""))
+    # Broker symbol names when they differ and cannot be found automatically, e.g. {"EURUSD": "EURUSD.pro"}
+    mt5_symbols: dict[str, str] = {}
 
     # Instruments synced from the market data provider (internal symbols).
     market_instruments: list[str] = [

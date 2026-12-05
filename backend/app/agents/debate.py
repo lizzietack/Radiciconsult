@@ -16,9 +16,10 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from app.agents import analyst
-from app.agents.roles import BY_KEY, SPECIALISTS, Role
+from app.agents.roles import BY_KEY, SPECIALISTS, Role, mandate_for, market_label
 from app.analysis.evidence import Catalogue
 from app.core.config import get_settings
+from app.data import instruments
 from app.llm.router import InvalidOutput, Router
 
 SPECIALIST_KEYS = [r.key for r in SPECIALISTS]
@@ -26,7 +27,7 @@ DEBATERS = [*SPECIALIST_KEYS, "risk"]
 STANCES = ["challenge", "rebuttal", "concession", "support"]
 DECISIONS = ["maintain", "revise", "withdraw"]
 
-DEBATE_RULES = """You are the {title} in a gold (XAUUSD) research team, now in a structured debate \
+DEBATE_RULES = """You are the {title} in a research team analysing {market}, now in a structured debate \
 between the team's analysts. Argue only from the numbered evidence below; you have no other information.
 
 Rules:
@@ -239,7 +240,9 @@ def speak(
 {task} Reply as JSON."""
     res = router.complete(
         speaker,
-        DEBATE_RULES.format(title=role.title, mandate=role.mandate),
+        DEBATE_RULES.format(
+            title=role.title, mandate=mandate_for(role, cat.instrument), market=market_label(cat.instrument)
+        ),
         [{"role": "user", "content": user}],
         turn_schema(ids, targets),
         turn_validator(speaker, set(ids), set(targets)),
@@ -326,7 +329,7 @@ def reassess(
     }
     user = (
         f"Instrument: {cat.instrument}. Current price: "
-        f"{'unknown' if cat.price is None else f'{cat.price:.2f}'}.\n\n"
+        f"{instruments.fmt_price(cat.instrument, cat.price) if cat.price is not None else 'unknown'}.\n\n"
         f"{analyst.evidence_block(facts, gaps)}\n"
         f"<your_original_report>{json.dumps(mine, ensure_ascii=False)}</your_original_report>\n"
         f"<debate>\n{transcript(messages, cat)}\n</debate>\n\n"
@@ -338,7 +341,9 @@ def reassess(
     )
     res = router.complete(
         role.key,
-        analyst.COMMON_RULES.format(title=role.title, mandate=role.mandate),
+        analyst.COMMON_RULES.format(
+            title=role.title, mandate=mandate_for(role, cat.instrument), market=market_label(cat.instrument)
+        ),
         [{"role": "user", "content": user}],
         reassessment_schema(ids),
         reassessment_validator(set(ids), cat.price, original["bias"]),

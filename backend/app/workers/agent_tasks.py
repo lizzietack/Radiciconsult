@@ -32,7 +32,7 @@ def _stale_inputs(symbol: str, scope=session_scope) -> list[str]:
             if st in ("missing", "stale"):
                 out.append(f"candles_{tf}:{st}")
         q = next((q for q in queries.latest_quotes(db) if q["instrument"] == symbol), None)
-        old = q is not None and q["age_seconds"] > snapshot.quote_max_age().total_seconds()
+        old = q is not None and q["age_seconds"] > snapshot.quote_max_age(symbol).total_seconds()
         if q is None or (old and is_open(instruments.get(symbol).asset_class, datetime.now(UTC))):
             out.append("quote")  # an old quote only matters while the market is open (as in the snapshot)
     return out
@@ -49,7 +49,7 @@ def refresh_before_run(symbol: str, scope=session_scope) -> list[str]:
         if tfs:
             asyncio.run(sync.sync_candles(tfs, [symbol]))
         if "quote" in stale:
-            asyncio.run(sync.sync_quotes())
+            asyncio.run(sync.sync_quotes([symbol]))
     except Exception:
         log.warning("refresh before run failed", exc_info=True)
     return _stale_inputs(symbol, scope)

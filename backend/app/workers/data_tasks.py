@@ -48,3 +48,35 @@ def load_history() -> dict:
 @celery_app.task(name="hq.market.backfill_missing", soft_time_limit=900, time_limit=960)
 def backfill_missing() -> dict:
     return asyncio.run(sync.backfill_missing())
+
+
+def _extra_markets() -> list[str]:
+    from app.data import markets
+    from app.db.session import session_scope
+
+    with session_scope() as db:
+        return markets.extra(db)
+
+
+@celery_app.task(name="hq.market.sync_symbol", soft_time_limit=600, time_limit=660)
+def sync_symbol(symbol: str) -> dict:
+    """Every timeframe and the quote for one market, from its own source (when it is switched on, or asked)."""
+    return asyncio.run(sync.sync_market(symbol))
+
+
+@celery_app.task(name="hq.market.sync_markets_quotes", soft_time_limit=50, time_limit=58)
+def sync_markets_quotes() -> dict:
+    """Quotes for the switched-on markets besides gold (MT5 and Binance: no credit limits)."""
+    syms = _extra_markets()
+    return asyncio.run(sync.sync_quotes(syms, skip_when_closed=True)) if syms else {"ok": True, "markets": 0}
+
+
+@celery_app.task(name="hq.market.sync_markets_candles", soft_time_limit=240, time_limit=280)
+def sync_markets_candles() -> dict:
+    """All timeframes for the switched-on markets besides gold."""
+    from app.data.timeframes import TIMEFRAMES
+
+    syms = _extra_markets()
+    if not syms:
+        return {"ok": True, "markets": 0}
+    return asyncio.run(sync.sync_candles(list(TIMEFRAMES), syms, skip_when_closed=True))

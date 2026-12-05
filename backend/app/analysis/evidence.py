@@ -7,6 +7,7 @@ rejected. Inferred liquidity and untested statistics are flagged `is_estimate`.
 """
 
 import hashlib
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.analysis import indicators as ind
 from app.core.config import get_settings
-from app.data import queries
+from app.data import instruments, queries
 from app.data.macro_series import MACRO_SERIES
 from app.models import MacroObservationRow, MarketSnapshotRow
 
@@ -63,6 +64,21 @@ def _r(x: float | None, nd: int = 2) -> str:
     return "n/a" if x is None else f"{x:,.{nd}f}"
 
 
+LIQUIDITY_GAP = {
+    "twelvedata": "no volume or order-flow data: the price provider publishes none for spot gold or forex",
+    "oanda": "volume is tick volume (price changes counted), not traded size; no order-flow data",
+    "mt5": "volume is the broker's tick volume (price changes counted), not traded size; no order-flow data",
+    "binance": "volume is one exchange's (Binance) traded volume, not the whole market; no order-book data",
+}
+
+# Decimals for prices of the instrument being built (5 for EURUSD, 3 for USDJPY, 2 for gold).
+_PRICE_ND: ContextVar[int] = ContextVar("price_nd", default=2)
+
+
+def _p(x: float | None) -> str:
+    return _r(x, _PRICE_ND.get())
+
+
 def _src(provider: str, tf: str) -> str:
     return f"{provider} {tf} candles"
 
@@ -78,7 +94,7 @@ def _price(cat: Catalogue, snap: MarketSnapshotRow, db: Session) -> None:
             Fact(
                 "price:last",
                 "price",
-                f"{cat.instrument} {kind} {_r(q['mid'])} at {q['ts'][:16]} UTC",
+                f"{cat.instrument} {kind} {_p(q['mid'])} at {q['ts'][:16]} UTC",
                 f"{q['provider']} quote",
                 q["ts"],
                 value=q["mid"],
@@ -93,7 +109,7 @@ def _price(cat: Catalogue, snap: MarketSnapshotRow, db: Session) -> None:
                 "price:day_change",
                 "price",
                 f"Day change {dc['change']:+.2f} ({dc['change_pct']:+.2f}%) from previous close "
-                f"{_r(dc['prev_close'])}; day range {_r(dc['day_low'])}-{_r(dc['day_high'])}",
+                f"{_p(dc['prev_close'])}; day range {_p(dc['day_low'])}-{_p(dc['day_high'])}",
                 "daily candles",
                 dc["as_of"],
                 value=dc["change_pct"],
@@ -118,7 +134,7 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"tech:{tf}:ema{n}",
                 "technical",
-                f"{tf} close {_r(last)} is {'above' if last > e else 'below'} EMA{n} {_r(e)} "
+                f"{tf} close {_p(last)} is {'above' if last > e else 'below'} EMA{n} {_p(e)} "
                 f"({(last / e - 1) * 100:+.2f}%)",
                 src,
                 at,
@@ -138,7 +154,7 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"tech:{tf}:macd",
                 "technical",
-                f"{tf} MACD(12,26,9) line {_r(m['macd'])} vs signal {_r(m['signal'])}, histogram "
+                f"{tf} MACD(12,26,9) line {_p(m['macd'])} vs signal {_p(m['signal'])}, histogram "
                 f"{m['histogram']:+.2f}{cross}",
                 src,
                 at,
@@ -150,7 +166,7 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"tech:{tf}:atr14",
                 "technical",
-                f"{tf} ATR(14) {_r(a)} ({a / last * 100:.2f}% of price)",
+                f"{tf} ATR(14) {_p(a)} ({a / last * 100:.2f}% of price)",
                 src,
                 at,
                 value=a,
@@ -158,8 +174,8 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
         )
     st = ind.structure(bars)
     if st["trend"] != "undetermined":
-        hs = " -> ".join(_r(h["price"]) for h in st["last_highs"])
-        ls = " -> ".join(_r(x["price"]) for x in st["last_lows"])
+        hs = " -> ".join(_p(h["price"]) for h in st["last_highs"])
+        ls = " -> ".join(_p(x["price"]) for x in st["last_lows"])
         cat.add(
             Fact(
                 f"tech:{tf}:structure",
@@ -174,7 +190,7 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
     cat.computed[f"levels_{tf}"] = lv
     for side in ("support", "resistance"):
         if lv[side]:
-            pts = ", ".join(f"{_r(x['price'])} ({x['touches']}x)" for x in lv[side])
+            pts = ", ".join(f"{_p(x['price'])} ({x['touches']}x)" for x in lv[side])
             cat.add(
                 Fact(
                     f"tech:{tf}:{side}",
@@ -203,7 +219,7 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"tech:{tf}:breakout",
                 "technical",
-                f"{tf} last bar vs prior 20-bar range {_r(bo['range_low'])}-{_r(bo['range_high'])}: "
+                f"{tf} last bar vs prior 20-bar range {_p(bo['range_low'])}-{_p(bo['range_high'])}: "
                 f"{bo['kind'].replace('_', ' ')}",
                 src,
                 at,
@@ -213,12 +229,12 @@ def _technical(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
     if tf == "D1":
         fib = ind.fibonacci(bars[-60:])
         if fib:
-            lvls = ", ".join(f"{k} {_r(v)}" for k, v in fib["levels"].items())
+            lvls = ", ".join(f"{k} {_p(v)}" for k, v in fib["levels"].items())
             cat.add(
                 Fact(
                     "tech:D1:fib60",
                     "technical",
-                    f"D1 60-bar swing {fib['swing']} {_r(fib['low'])}-{_r(fib['high'])}; retracements: {lvls}",
+                    f"D1 60-bar swing {fib['swing']} {_p(fib['low'])}-{_p(fib['high'])}; retracements: {lvls}",
                     src,
                     at,
                 )
@@ -234,7 +250,7 @@ def _liquidity(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
     eq = ind.equal_levels(bars[-120:], tol)
     for key, label in (("equal_highs", "equal highs"), ("equal_lows", "equal lows")):
         if eq[key]:
-            pts = ", ".join(_r(x["price"]) for x in eq[key][-3:])
+            pts = ", ".join(_p(x["price"]) for x in eq[key][-3:])
             cat.add(
                 Fact(
                     f"liq:{tf}:{key}",
@@ -251,7 +267,7 @@ def _liquidity(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"liq:{tf}:sweep",
                 "liquidity",
-                f"{tf} last bar swept the swing {sw['kind'].split('_')[-1]} at {_r(sw['level'])} and closed back inside",
+                f"{tf} last bar swept the swing {sw['kind'].split('_')[-1]} at {_p(sw['level'])} and closed back inside",
                 src,
                 at,
                 True,
@@ -262,7 +278,7 @@ def _liquidity(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
             Fact(
                 f"liq:{tf}:fvg{i + 1}",
                 "liquidity",
-                f"{tf} unfilled {g['kind']} fair value gap {_r(g['low'])}-{_r(g['high'])} (formed {g['ts'][:16]})",
+                f"{tf} unfilled {g['kind']} fair value gap {_p(g['low'])}-{_p(g['high'])} (formed {g['ts'][:16]})",
                 src,
                 at,
                 True,
@@ -270,12 +286,12 @@ def _liquidity(cat: Catalogue, tf: str, data: dict, bars: list[ind.Bar]) -> None
         )
     for i, d in enumerate(ind.displacement(bars, a)):
         ob = d["order_block"]
-        obs = f"; candidate order block {_r(ob['low'])}-{_r(ob['high'])}" if ob else ""
+        obs = f"; candidate order block {_p(ob['low'])}-{_p(ob['high'])}" if ob else ""
         cat.add(
             Fact(
                 f"liq:{tf}:disp{i + 1}",
                 "liquidity",
-                f"{tf} displacement {d['direction']} at {d['ts'][:16]} (body {_r(d['body'])} > 1.5x ATR){obs}",
+                f"{tf} displacement {d['direction']} at {d['ts'][:16]} (body {_p(d['body'])} > 1.5x ATR){obs}",
                 src,
                 at,
                 True,
@@ -421,9 +437,10 @@ def _macro(cat: Catalogue, db: Session) -> dict[str, list[tuple[date, float]]]:
 
 
 def _intermarket(cat: Catalogue, hist: dict[str, list[tuple[date, float]]]) -> None:
-    gold = dict(cat.computed.get("daily_log_returns", []))
+    name = instruments.get(cat.instrument).display_name.split(" / ")[0]
+    gold = dict(cat.computed.get("daily_log_returns", []))  # this instrument's daily returns
     if not gold:
-        cat.gap("intermarket", "no daily gold returns for correlations")
+        cat.gap("intermarket", f"no daily {name} returns for correlations")
         return
     labels = {
         "DFII10": "10Y real yield",
@@ -444,8 +461,9 @@ def _intermarket(cat: Catalogue, hist: dict[str, list[tuple[date, float]]]) -> N
                 out[n] = ind.correlation([gold[d] for d in days], [chg[d] for d in days])
         if not out:
             continue
-        stmt = f"Correlation of daily gold returns with daily changes in the {label}: " + ", ".join(
-            f"{n}d {_r(c)}" for n, c in out.items()
+        stmt = (
+            f"Correlation of daily {cat.instrument} returns with daily changes in the {label}: "
+            + ", ".join(f"{n}d {_r(c)}" for n, c in out.items())
         )
         if (
             20 in out
@@ -460,14 +478,14 @@ def _intermarket(cat: Catalogue, hist: dict[str, list[tuple[date, float]]]) -> N
                 f"inter:corr_{sid}",
                 "intermarket",
                 stmt,
-                f"FRED {sid} + gold D1 candles",
+                f"FRED {sid} + {cat.instrument} D1 candles",
                 common[-1],
                 value=out.get(60),
             )
         )
     cat.gap(
         "intermarket",
-        "Bitcoin, equity indices and FX majors are not synced (Twelve Data plan covers gold only)",
+        "equity indices are not synced, and other markets' prices are not given to this analysis",
     )
     cat.gap("intermarket", "ICE DXY is not available; the Fed broad dollar index is used as a proxy")
 
@@ -507,7 +525,13 @@ def _events(cat: Catalogue, db: Session) -> None:
 
 
 def _news(cat: Catalogue, snap: MarketSnapshotRow, db: Session) -> None:
-    items = queries.news(db, limit=20, min_relevance=1)
+    from app.data.news_rules import MARKET_TOPICS
+
+    want = set(MARKET_TOPICS.get(instruments.get(cat.instrument).asset_class, ()))
+    pool = queries.news(db, limit=60, min_relevance=1)
+    # Headlines on this market's topics first, then the rest; newest first within each group.
+    matched = [n for n in pool if want & set(n["topics"])]
+    items = (matched + [n for n in pool if n not in matched])[:20]
     if not items:
         cat.gap("news", "no relevant headlines stored")
         return
@@ -589,7 +613,10 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
     stop, res, sup = legs["stop_distance"], legs["long"]["target"], legs["short"]["target"]
     rr_long, rr_short = legs["long"]["rr"], legs["short"]["rr"]
     risk_usd = s.paper_reference_equity * s.risk_per_trade_pct / 100
-    oz = risk_usd / stop
+    inst = instruments.get(cat.instrument)
+    unit = inst.contract.unit if inst.contract else "units"
+    fx = instruments.usd_per_quote(cat.instrument, price)  # quote currency -> USD (1 unless USD/XXX)
+    oz = risk_usd / (stop * fx)  # quantity in `unit` (ounces for gold)
     hrs = cat.computed.get("hours_to_next_high_impact")
     atr_pct = cat.computed.get("atr_pct_H4")
     p5 = cat.computed.get("ret5d_p5")
@@ -600,9 +627,10 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         "long": legs["long"],
         "short": legs["short"],
         "risk_usd": risk_usd,
-        "position_oz": oz,
-        "notional_usd": oz * price,
-        "leverage": oz * price / s.paper_reference_equity,
+        "position_oz": oz,  # the quantity, in `unit` (the name is kept from the gold-only version)
+        "unit": unit,
+        "notional_usd": oz * price * fx,
+        "leverage": oz * price * fx / s.paper_reference_equity,
         "hours_to_next_high_impact": hrs,
         "atr_percentile_h4": atr_pct,
         "ret5d_p5": p5,
@@ -629,7 +657,7 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         Fact(
             "risk:stop",
             "risk",
-            f"Stop distance {s.risk_stop_atr_multiple}x H4 ATR = {_r(stop)} ({stop / price * 100:.2f}% of price)",
+            f"Stop distance {s.risk_stop_atr_multiple}x H4 ATR = {_p(stop)} ({stop / price * 100:.2f}% of price)",
             src,
             at,
             value=stop,
@@ -639,7 +667,7 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         Fact(
             "risk:rr_long",
             "risk",
-            f"Long: stop {_r(price - stop)}, target = nearest H4 resistance {_r(res)}, reward:risk {_r(rr_long)}",
+            f"Long: stop {_p(price - stop)}, target = nearest H4 resistance {_p(res)}, reward:risk {_r(rr_long)}",
             src,
             at,
             value=rr_long,
@@ -649,7 +677,7 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
         Fact(
             "risk:rr_short",
             "risk",
-            f"Short: stop {_r(price + stop)}, target = nearest H4 support {_r(sup)}, reward:risk {_r(rr_short)}",
+            f"Short: stop {_p(price + stop)}, target = nearest H4 support {_p(sup)}, reward:risk {_r(rr_short)}",
             src,
             at,
             value=rr_short,
@@ -660,7 +688,7 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
             "risk:size",
             "risk",
             f"Risking {s.risk_per_trade_pct}% of a {s.paper_reference_equity:,.0f} USD paper account = {risk_usd:,.0f} USD: "
-            f"{oz:.2f} oz, notional {oz * price:,.0f} USD ({m['leverage']:.1f}x)",
+            f"{oz:,.{4 if oz < 10 else 0}f} {unit}, notional {oz * price * fx:,.0f} USD ({m['leverage']:.1f}x)",
             src,
             at,
             value=oz,
@@ -671,7 +699,7 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
             Fact(
                 "risk:drawdown5d",
                 "risk",
-                f"Historical 5-day adverse move (5th percentile) {p5:+.2f}%, about {abs(p5) / 100 * oz * price:,.0f} USD on this size",
+                f"Historical 5-day adverse move (5th percentile) {p5:+.2f}%, about {abs(p5) / 100 * oz * price * fx:,.0f} USD on this size",
                 src,
                 at,
                 value=p5,
@@ -703,6 +731,8 @@ def _risk(cat: Catalogue, snap: MarketSnapshotRow) -> None:
 def build(db: Session, snap: MarketSnapshotRow) -> Catalogue:
     q = snap.payload.get("quote")
     cat = Catalogue(snap.instrument, str(snap.id), q["mid"] if q else None)
+    inst = instruments.get(snap.instrument)
+    _PRICE_ND.set(inst.price_decimals)
     _price(cat, snap, db)
     bars: dict[str, list[ind.Bar]] = {}
     provider = None
@@ -715,7 +745,7 @@ def build(db: Session, snap: MarketSnapshotRow) -> Catalogue:
         _technical(cat, tf, data, bars[tf])
         if tf in LIQ_TFS:
             _liquidity(cat, tf, data, bars[tf])
-    cat.gap("liquidity", "no volume or order-flow data: the price provider publishes none for spot gold")
+    cat.gap("liquidity", LIQUIDITY_GAP.get(provider or "", LIQUIDITY_GAP["twelvedata"]))
     _quant(cat, bars["D1"], bars["H4"], f"{provider} D1 candles")
     hist = _macro(cat, db)
     _intermarket(cat, hist)

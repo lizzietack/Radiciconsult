@@ -32,13 +32,19 @@ def _to_candle(r: CandleRow) -> Candle:
     )
 
 
-def primary_provider() -> str:
+def primary_provider(symbol: str | None = None) -> str:
+    """The price source for a symbol: MARKET_DATA_PROVIDER for gold (and silver), MT5 for forex, Binance for
+    crypto. Without a symbol: MARKET_DATA_PROVIDER (gold's)."""
+    if symbol:
+        inst = instruments.get(symbol)
+        if inst.asset_class in instruments.CLASS_PROVIDER:
+            return instruments.CLASS_PROVIDER[inst.asset_class]
     return get_settings().market_data_provider
 
 
 def candles(db: Session, symbol: str, timeframe: str, limit: int = 500, provider: str | None = None) -> dict:
     instruments.get(symbol)
-    provider = provider or primary_provider()
+    provider = provider or primary_provider(symbol)
     rows = db.scalars(
         select(CandleRow)
         .where(
@@ -118,7 +124,7 @@ def daily_change(db: Session, symbol: str) -> dict | None:
         .where(
             CandleRow.instrument == symbol,
             CandleRow.timeframe == "D1",
-            CandleRow.provider == primary_provider(),
+            CandleRow.provider == primary_provider(symbol),
             CandleRow.validation_status != "rejected",
         )
         .order_by(desc(CandleRow.ts))

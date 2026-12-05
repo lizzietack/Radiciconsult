@@ -1,4 +1,7 @@
-"""Paper-trading execution model (pure: no database, no clock). Every price here is per troy ounce in USD.
+"""Paper-trading execution model (pure: no database, no clock).
+
+Prices and costs are in the instrument's quote currency per unit (per troy ounce in USD for gold). Money
+results (risk, P&L) are converted to USD with `usd_per_quote`: 1 for XXX/USD pairs, 1/price for USD/XXX.
 
 Rules, chosen to be realistic and never flattering:
 
@@ -19,7 +22,7 @@ Rules, chosen to be realistic and never flattering:
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -88,19 +91,29 @@ def market_fill(side: str, o: Obs, c: Costs) -> Fill:
 
 
 def size(
-    equity: float, entry: float, stop: float, risk_pct: float, max_leverage: float, min_qty: float, c: Costs
+    equity: float,
+    entry: float,
+    stop: float,
+    risk_pct: float,
+    max_leverage: float,
+    min_qty: float,
+    c: Costs,
+    qty_step: float = 0.01,
+    usd_per_quote: float = 1.0,
+    unit: str = "oz",
 ) -> tuple[float, str | None]:
-    """Ounces to trade so that being stopped out (including the exit's half-spread and slippage) loses about
-    risk_pct of equity; capped by leverage; rounded down to 0.01 oz. Returns (qty, reason if zero)."""
-    per_oz = abs(entry - stop) + c.spread / 2 + c.slippage + 2 * c.commission_per_oz
-    if per_oz <= 0 or equity <= 0:
+    """Units to trade so that being stopped out (including the exit's half-spread and slippage) loses about
+    risk_pct of equity (in USD); capped by leverage on the USD notional; rounded down to qty_step.
+    Returns (qty, reason if zero)."""
+    per_unit = (abs(entry - stop) + c.spread / 2 + c.slippage + 2 * c.commission_per_oz) * usd_per_quote
+    if per_unit <= 0 or equity <= 0:
         return 0.0, "no risk distance or no equity"
-    qty = equity * risk_pct / 100 / per_oz
-    cap = equity * max_leverage / entry
+    qty = equity * risk_pct / 100 / per_unit
+    cap = equity * max_leverage / (entry * usd_per_quote)
     capped = qty > cap
-    qty = int(min(qty, cap) * 100) / 100
+    qty = round(int(min(qty, cap) / qty_step + 1e-9) * qty_step, 8)
     if qty < min_qty:
-        return 0.0, f"position size {qty:.2f} oz is below the minimum {min_qty} oz"
+        return 0.0, f"position size {qty:g} {unit} is below the minimum {min_qty:g} {unit}"
     return qty, ("capped by the leverage limit" if capped else None)
 
 
@@ -124,6 +137,10 @@ def open_check(
     max_leverage: float,
     min_qty: float,
     c: Costs,
+    qty_step: float = 0.01,
+    usd_per_quote: float = 1.0,
+    unit: str = "oz",
+    nd: int = 2,
 ) -> Opening:
     """Checks made when an entry fills, before a position is opened: the stop and target must still be on
     the right side of the fill, reward:risk from the fill must still meet the minimum, and the size must be
@@ -132,18 +149,20 @@ def open_check(
     reward_px = None if target is None else ((target - f.price) if long_ else (f.price - target))
     why = None
     if risk_px <= 0:
-        why = f"price moved past the stop ({stop:.2f}) before the order could fill (fill {f.price:.2f})"
+        why = f"price moved past the stop ({stop:.{nd}f}) before the order could fill (fill {f.price:.{nd}f})"
     elif reward_px is not None and reward_px <= 0:
-        why = f"price moved past the target ({target:.2f}) before the order could fill (fill {f.price:.2f})"
+        why = f"price moved past the target ({target:.{nd}f}) before the order could fill (fill {f.price:.{nd}f})"
     rr = None if why or reward_px is None else reward_px / risk_px
     if why is None and rr is not None and rr < min_rr:
         why = f"reward:risk at the fill price is {rr:.2f}, below the minimum {min_rr}"
     qty, note = 0.0, None
     if why is None:
-        qty, note = size(equity, f.price, stop, risk_pct, max_leverage, min_qty, c)
+        qty, note = size(
+            equity, f.price, stop, risk_pct, max_leverage, min_qty, c, qty_step, usd_per_quote, unit
+        )
         if qty == 0:
             why = note
-    risk_usd = qty * (max(risk_px, 0) + c.spread / 2 + c.slippage + 2 * c.commission_per_oz)
+    risk_usd = qty * (max(risk_px, 0) + c.spread / 2 + c.slippage + 2 * c.commission_per_oz) * usd_per_quote
     return Opening(qty, rr, risk_usd, why, note)
 
 
@@ -199,8 +218,12 @@ def evaluate(
     return None
 
 
-def rollovers(start: datetime, end: datetime) -> int:
-    """Nights of financing between start and end: each 17:00 New York passed; Wednesday counts 3."""
+def rollovers(start: datetime, end: datetime, kind: str = "ny") -> int:
+    """Nights of financing between start and end. kind "ny": each 17:00 New York passed on a weekday,
+    Wednesday counting 3 (the weekend), as for spot FX and metals. kind "utc": each 00:00 UTC passed."""
+    if kind == "utc":
+        first = start.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        return max(0, (end - first) // timedelta(days=1) + 1) if end >= first else 0
     nights = 0
     day = start.astimezone(NEW_YORK).date()
     last = end.astimezone(NEW_YORK).date()
@@ -221,13 +244,16 @@ def pnl(
     exit_mid: float,
     nights: int,
     c: Costs,
+    usd_per_quote: float = 1.0,
 ) -> dict:
-    """Net P&L from effective prices, with the costs broken out. 'Gross' is mid-to-mid, before any cost."""
+    """Net P&L in USD from effective prices, with the costs broken out. 'Gross' is mid-to-mid, before any
+    cost. usd_per_quote converts the quote currency at the exit (1 for XXX/USD)."""
     sign = 1 if side == "long" else -1
-    gross = sign * (exit_mid - entry_mid) * qty
-    after_spread_slip = sign * (exit_ - entry) * qty
-    commission = 2 * c.commission_per_oz * qty
-    swap = nights * qty * (c.swap_long_per_oz if side == "long" else c.swap_short_per_oz)
+    k = usd_per_quote
+    gross = sign * (exit_mid - entry_mid) * qty * k
+    after_spread_slip = sign * (exit_ - entry) * qty * k
+    commission = 2 * c.commission_per_oz * qty * k
+    swap = nights * qty * (c.swap_long_per_oz if side == "long" else c.swap_short_per_oz) * k
     return {
         "gross_pnl": round(gross, 2),
         "execution_cost": round(gross - after_spread_slip, 2),  # spread and slippage, both legs
@@ -237,10 +263,12 @@ def pnl(
     }
 
 
-def floating(side: str, qty: float, entry: float, o: Obs, nights: int, c: Costs) -> float:
-    """Unrealised P&L if closed now at the current bid (long) or ask (short), less costs so far."""
+def floating(
+    side: str, qty: float, entry: float, o: Obs, nights: int, c: Costs, usd_per_quote: float = 1.0
+) -> float:
+    """Unrealised P&L in USD if closed now at the current bid (long) or ask (short), less costs so far."""
     bid, ask = bid_ask(o, c)
     px = bid - c.slippage if side == "long" else ask + c.slippage
     sign = 1 if side == "long" else -1
     swap = nights * qty * (c.swap_long_per_oz if side == "long" else c.swap_short_per_oz)
-    return round(sign * (px - entry) * qty - 2 * c.commission_per_oz * qty - swap, 2)
+    return round((sign * (px - entry) * qty - 2 * c.commission_per_oz * qty - swap) * usd_per_quote, 2)

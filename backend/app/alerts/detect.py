@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.orm import Session
 
 from app.analysis import indicators as ind
-from app.data import queries
+from app.data import instruments, queries
 from app.data.timeframes import duration
 from app.models import (
     AppSetting,
@@ -28,6 +28,20 @@ from app.models import (
     SystemEvent,
 )
 from app.predictions import horizons
+
+
+def _p(symbol: str, x: float) -> str:
+    return instruments.fmt_price(symbol, x)
+
+
+def _tag(symbol: str) -> str:
+    """Prefix for alert titles of markets other than gold, so they can be told apart."""
+    return "" if symbol == "XAUUSD" else f"{symbol}: "
+
+
+def _page(symbol: str) -> str:
+    return "/gold" if symbol == "XAUUSD" else f"/markets/{symbol}"
+
 
 LOOKBACK = timedelta(hours=6)  # how far back a detector looks for events it has not alerted on yet
 STRUCTURE_STATE_KEY = "alerts.structure_state"
@@ -62,7 +76,7 @@ def _bars(db: Session, symbol: str, tf: str, start: datetime, end: datetime) -> 
         .where(
             CandleRow.instrument == symbol,
             CandleRow.timeframe == tf,
-            CandleRow.provider == queries.primary_provider(),
+            CandleRow.provider == queries.primary_provider(symbol),
             CandleRow.complete.is_(True),
             CandleRow.validation_status != "rejected",
             CandleRow.ts >= start,
@@ -192,8 +206,9 @@ def price_move(db: Session, symbol: str, now: datetime, cfg: dict) -> list[Candi
             "warning",
             f"{symbol} {'up' if up else 'down'} {abs(pct):.2f}% in {mins} min",
             last.ts + step,
-            f"{ref.close:.2f} → {last.close:.2f} ({last.close - ref.close:+.2f}), 5-minute closes.",
-            "/gold",
+            f"{_p(symbol, ref.close)} → {_p(symbol, last.close)} "
+            f"({'+' if last.close >= ref.close else '-'}{_p(symbol, abs(last.close - ref.close))}), 5-minute closes.",
+            _page(symbol),
             symbol,
             {"from": ref.close, "to": last.close, "pct": round(pct, 3), "minutes": mins},
         )
@@ -225,7 +240,7 @@ def structure_change(db: Session, symbol: str, now: datetime, cfg: dict) -> list
                     f"{symbol} {tf} structure changed: {prev['trend']} → {trend}",
                     bars[-1].ts + duration(tf),
                     "From the last two swing highs and lows (higher highs and lows = up, lower = down, mixed = range).",
-                    "/gold",
+                    _page(symbol),
                     symbol,
                     {"timeframe": tf, "from": prev["trend"], "to": trend},
                 )
@@ -279,10 +294,10 @@ def consensus_change(db: Session, symbol: str, now: datetime, cfg: dict) -> list
                 "consensus_change",
                 f"consensus:{cur.id}",
                 "warning" if b not in NO_TRADE_GROUP else "info",
-                f"Consensus changed: {_label(a)} → {_label(b)}",
+                f"{_tag(symbol)}Consensus changed: {_label(a)} → {_label(b)}",
                 cur.created_at,
                 (f"Team proposal {_label(cur.pre_veto_decision)}; risk {cur.risk_status}. " + why).strip(),
-                "/consensus",
+                "/consensus" if symbol == "XAUUSD" else _page(symbol),
                 symbol,
                 {"consensus_id": str(cur.id), "from": a, "to": b},
             )
@@ -304,11 +319,11 @@ def high_disagreement(db: Session, symbol: str, now: datetime, cfg: dict) -> lis
             "high_disagreement",
             f"disagreement:{c.id}",
             "info",
-            f"Analysts split: disagreement {c.disagreement:.2f}",
+            f"{_tag(symbol)}Analysts split: disagreement {c.disagreement:.2f}",
             c.created_at,
             f"Votes {c.bullish_pct:.0f}% bullish, {c.bearish_pct:.0f}% bearish, {c.neutral_pct:.0f}% neutral "
             f"({c.voters} voters). Decision: {_label(c.decision)}.",
-            "/consensus",
+            "/consensus" if symbol == "XAUUSD" else _page(symbol),
             symbol,
             {"consensus_id": str(c.id), "disagreement": c.disagreement},
         )
@@ -374,12 +389,12 @@ def invalidated(db: Session, symbol: str, now: datetime, cfg: dict) -> list[Cand
             "invalidated",
             f"invalidated:{v.id}",
             "critical",
-            f"Claude's {v.direction.lower()} call is invalidated: {hit.close:.2f} closed "
-            f"{'below' if bullish else 'above'} {level:.2f}",
+            f"{_tag(symbol)}Claude's {v.direction.lower()} call is invalidated: {_p(symbol, hit.close)} closed "
+            f"{'below' if bullish else 'above'} {_p(symbol, level)}",
             hit.ts + timedelta(minutes=5),
-            f"Level from {source}: “{text[:200]}”. Call made {v.created_at:%Y-%m-%d %H:%M} UTC at {ref:.2f} "
+            f"Level from {source}: “{text[:200]}”. Call made {v.created_at:%Y-%m-%d %H:%M} UTC at {_p(symbol, ref)} "
             f"for {horizons.LABEL.get(code, code)}.",
-            "/consensus",
+            "/consensus" if symbol == "XAUUSD" else _page(symbol),
             symbol,
             {"verdict_id": str(v.id), "level": level, "level_source": source, "close": hit.close},
         )

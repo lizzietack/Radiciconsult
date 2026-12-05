@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from app.agents.analyst import COMMON_RULES, peer_summary
-from app.agents.roles import SPECIALISTS, STRATEGIST
+from app.agents.roles import SPECIALISTS, STRATEGIST, market_label
 from app.analysis.evidence import Catalogue
 from app.core.config import get_settings
 from app.llm.router import InvalidOutput, Router, RouteResult
@@ -137,7 +137,9 @@ def synthesise(reports: list[dict], cat: Catalogue, router: Router) -> tuple[dic
     t = tally(reports)
     ids = sorted({i for r in reports if r["status"] == "ok" for i in r.get("evidence_ids", [])})
     cited = "\n".join(f"[{i}] {cat.facts[i].statement}" for i in ids if i in cat.facts)
-    system = COMMON_RULES.format(title=STRATEGIST.title, mandate=STRATEGIST.mandate)
+    system = COMMON_RULES.format(
+        title=STRATEGIST.title, mandate=STRATEGIST.mandate, market=market_label(cat.instrument)
+    )
     user = f"""Instrument: {cat.instrument}. Current price: {cat.price}.
 
 <tally computed_by="code">{t["counts"]}; bullish: {t["bullish"]}; bearish: {t["bearish"]}; neutral: \

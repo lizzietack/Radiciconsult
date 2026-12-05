@@ -4,7 +4,18 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import alerts, analysis, backtests, health, judge, market, paper, predictions, system
+from app.api.routes import (
+    alerts,
+    analysis,
+    backtests,
+    health,
+    judge,
+    market,
+    markets,
+    paper,
+    predictions,
+    system,
+)
 from app.api.routes import settings as settings_routes
 from app.core import runtime
 from app.core.config import get_settings
@@ -75,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(alerts.router, prefix="/api/v1", dependencies=API_DEPS)
     app.include_router(settings_routes.router, prefix="/api/v1", dependencies=API_DEPS)
     app.include_router(backtests.router, prefix="/api/v1", dependencies=API_DEPS)
+    app.include_router(markets.router, prefix="/api/v1", dependencies=API_DEPS)
     return app
 
 

@@ -11,9 +11,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.agents.roles import Role
+from app.agents.roles import Role, mandate_for, market_label
 from app.analysis.evidence import Catalogue, Fact
 from app.core.config import get_settings
+from app.data import instruments
 from app.llm.router import InvalidOutput, Router, RouteResult
 from app.predictions.horizons import HORIZONS
 from app.predictions.horizons import PROMPT as HORIZON_RULE
@@ -23,7 +24,7 @@ LEVEL_KINDS = ["support", "resistance", "target", "invalidation", "pivot"]
 MAX_LEVEL_DISTANCE = 0.2  # a key level more than 20% from the price is rejected as implausible
 
 COMMON_RULES = (
-    """You are the {title} in a gold (XAUUSD) research team. Work only from the numbered \
+    """You are the {title} in a research team analysing {market}. Work only from the numbered \
 evidence below; you have no other information and must not use outside knowledge of recent prices or \
 events.
 
@@ -219,10 +220,12 @@ def analyse(role: Role, cat: Catalogue, router: Router, context: str = "") -> di
     facts = cat.group(*role.groups)
     gaps = [g for grp in role.groups for g in cat.gaps.get(grp, [])]
     ids = [f.id for f in facts]
-    system = COMMON_RULES.format(title=role.title, mandate=role.mandate)
+    system = COMMON_RULES.format(
+        title=role.title, mandate=mandate_for(role, cat.instrument), market=market_label(cat.instrument)
+    )
     user = (
         f"Instrument: {cat.instrument}. Current price: "
-        f"{'unknown' if cat.price is None else f'{cat.price:.2f}'}.\n\n"
+        f"{instruments.fmt_price(cat.instrument, cat.price) if cat.price is not None else 'unknown'}.\n\n"
         f"{evidence_block(facts, gaps)}\n{context}\n"
         f"Write your report as JSON. Default timeframe for your role: {role.default_timeframe}."
     )

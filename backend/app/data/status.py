@@ -8,8 +8,8 @@ import redis
 from app.core.config import get_settings
 
 KEY = "hq:provider:{}"
-PROVIDERS = ("twelvedata", "oanda", "fred", "finnhub")
-MARKET_PROVIDERS = ("twelvedata", "oanda")
+PROVIDERS = ("twelvedata", "oanda", "mt5", "binance", "fred", "finnhub")
+MARKET_PROVIDERS = ("twelvedata", "oanda", "mt5", "binance")
 
 
 def active_providers() -> list[str]:
@@ -40,7 +40,8 @@ def record(
     r.set(key, json.dumps({"provider": provider, "state": overall, "jobs": jobs, "updated_at": now}))
 
 
-def all_status() -> dict:
+def all_status(extra: list[str] | None = None) -> dict:
+    """extra: further market providers in use (MT5 or Binance, when a market that uses them is on)."""
     r = _r()
     s = get_settings()
     configured = {
@@ -48,9 +49,11 @@ def all_status() -> dict:
         "oanda": bool(s.oanda_api_token.get_secret_value()),
         "fred": bool(s.fred_api_key.get_secret_value()),
         "finnhub": bool(s.finnhub_api_key.get_secret_value()),
+        "mt5": bool(s.mt5_bridge_token.get_secret_value()),
+        "binance": True,  # public data, no key
     }
     out = {}
-    for p in active_providers():
+    for p in dict.fromkeys(active_providers() + (extra or [])):
         raw = r.get(KEY.format(p))
         st = json.loads(raw) if raw else {"provider": p, "state": "never_run", "jobs": {}}
         st["configured"] = configured[p]

@@ -104,3 +104,41 @@ dissenting view: a split team must be reported as split.""",
 
 ALL_ROLES: tuple[Role, ...] = (*SPECIALISTS, RISK_OFFICER, STRATEGIST)
 BY_KEY = {r.key: r for r in ALL_ROLES}
+
+
+# Mandates that differ by market. The base mandates above are gold's; these replace them for forex and
+# crypto. {name} is the market's name (e.g. "Euro / US Dollar"), {symbol} its code. The macro evidence is
+# US data (FRED), so the forex mandates say plainly that the other economy's data is missing.
+CLASS_MANDATES: dict[tuple[str, str], str] = {
+    (
+        "fundamental",
+        "fx",
+    ): """Assess Federal Reserve policy, US interest rates, CPI, PCE, payrolls, GDP, unemployment, central bank statements and geopolitical developments, and their likely impact on {symbol} ({name}). A currency pair moves on the difference between two economies: only US data is in the evidence, so say where the other economy's data (its central bank, inflation, growth) would matter rather than guessing it. Weigh scheduled releases still to come as well as what has happened.""",
+    (
+        "fundamental",
+        "crypto",
+    ): """Assess Federal Reserve policy, interest rates, inflation, US dollar liquidity, risk appetite and geopolitical developments, and their likely impact on {symbol} ({name}). Crypto-specific information (on-chain flows, ETF flows, funding rates, regulation news beyond the headlines given) is NOT available: say so where it matters and never invent it.""",
+    (
+        "intermarket",
+        "fx",
+    ): """Assess the dollar (the Fed broad dollar index is a proxy for DXY), US Treasury yields, real yields and inflation expectations against {symbol}. Identify correlation changes and macro relationships. The other country's bond yields, equities and other currency pairs are not available; say so where it matters rather than guessing.""",
+    (
+        "intermarket",
+        "crypto",
+    ): """Assess the dollar (the Fed broad dollar index is a proxy for DXY), US Treasury yields, real yields and inflation expectations against {symbol} as channels of liquidity and risk appetite. Identify correlation changes. Equities, gold and other crypto assets are not available; say so where it matters rather than guessing.""",
+}
+
+
+def market_label(symbol: str) -> str:
+    from app.data import instruments
+
+    inst = instruments.get(symbol)
+    return f"{inst.display_name} ({inst.symbol})"
+
+
+def mandate_for(role: Role, symbol: str) -> str:
+    from app.data import instruments
+
+    inst = instruments.get(symbol)
+    text = CLASS_MANDATES.get((role.key, inst.asset_class), role.mandate)
+    return text.format(name=inst.display_name, symbol=inst.symbol)
