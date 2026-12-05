@@ -252,7 +252,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self) -> None:  # noqa: N802
-        if not hmac.compare_digest(self.headers.get("X-Bridge-Token", ""), TOKEN):
+        given = self.headers.get("X-Bridge-Token", "").encode("utf-8", "replace")
+        if not hmac.compare_digest(given, TOKEN.encode()):
             return self._send(401, {"error": "missing or wrong X-Bridge-Token"})
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}

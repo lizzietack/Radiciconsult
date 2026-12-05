@@ -113,6 +113,18 @@ RULES: dict[str, Rule] = {
             "its stated invalidation (or, if it names none, the trade plan's stop) before its horizon ended.",
         ),
         Rule(
+            "data_feed",
+            "Stalled price feeds and workers",
+            "A switched-on market's prices stopped arriving while its market is open (for forex, usually "
+            "MetaTrader 5 or the bridge window was closed), or a background worker stopped reporting. One "
+            "alert per stall.",
+            {
+                "max_quote_age_minutes": Param("int", "Prices older than (minutes)", 5, 240),
+                "max_worker_silence_minutes": Param("int", "Worker silent for (minutes)", 3, 240),
+            },
+            {"max_quote_age_minutes": 20, "max_worker_silence_minutes": 10},
+        ),
+        Rule(
             "paper_trade",
             "Paper trade entries and exits",
             "The paper account opened or closed a position, or refused an approved decision.",
@@ -131,6 +143,7 @@ DEFAULT_SEVERITY = {
     "high_disagreement": "info",
     "invalidated": "critical",
     "paper_trade": "info",
+    "data_feed": "warning",
 }
 
 

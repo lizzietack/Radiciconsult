@@ -52,11 +52,40 @@ function sameOrigin(req: NextRequest): boolean {
   }
 }
 
+/**
+ * Write rate limit (per proxy process): at most WRITE_PER_PATH writes to one path and WRITE_TOTAL writes in
+ * all per minute. The dashboard has one user; this only stops a stuck page or a runaway script from
+ * hammering the backend (and, through it, paid APIs).
+ */
+const WINDOW_MS = 60_000;
+const WRITE_PER_PATH = 10;
+const WRITE_TOTAL = 60;
+const recent: number[] = [];
+const recentByPath = new Map<string, number[]>();
+
+function allowWrite(path: string, now = Date.now()): boolean {
+  const cut = now - WINDOW_MS;
+  while (recent.length && recent[0] <= cut) recent.shift();
+  const mine = (recentByPath.get(path) ?? []).filter((t) => t > cut);
+  if (recent.length >= WRITE_TOTAL || mine.length >= WRITE_PER_PATH) {
+    recentByPath.set(path, mine);
+    return false;
+  }
+  recent.push(now);
+  mine.push(now);
+  recentByPath.set(path, mine);
+  if (recentByPath.size > 500) for (const [k, v] of recentByPath) if (!v.some((t) => t > cut)) recentByPath.delete(k);
+  return true;
+}
+
 async function write(method: "POST" | "PUT", req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const p = path.join("/");
   if (!WRITES[method].some((re) => re.test(p))) return Response.json({ error: "method not allowed" }, { status: 405 });
   if (!sameOrigin(req)) return Response.json({ error: "cross-origin request refused" }, { status: 403 });
+  if (!allowWrite(`${method} ${p}`)) {
+    return Response.json({ error: "too many changes in a minute; wait a moment and try again" }, { status: 429, headers: { "retry-after": "60" } });
+  }
   const body = await req.text();
   if (body.length > 4096) return Response.json({ error: "body too large" }, { status: 413 });
   try {

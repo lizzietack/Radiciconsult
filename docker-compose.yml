@@ -2,6 +2,8 @@ name: trading-hq
 
 # Ollama runs natively on macOS and is reached at host.docker.internal:11434.
 # All published ports bind to 127.0.0.1 only (local access control).
+# mem_limit: ceilings well above each service's normal use (100-250 MB idle), so one runaway process
+# cannot take the whole PC's memory. Docker restarts a service that hits its ceiling.
 
 x-backend-image: &backend-image
   image: trading-hq-backend:local
@@ -25,6 +27,7 @@ services:
   postgres:
     image: timescale/timescaledb:2.17.2-pg16
     restart: unless-stopped
+    mem_limit: 2g
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-hq}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -43,6 +46,7 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+    mem_limit: 384m
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redisdata:/data
@@ -56,6 +60,7 @@ services:
   backend:
     <<: *backend-image
     command: ["/app/docker-entrypoint.sh", "api"]
+    mem_limit: 768m
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
@@ -72,6 +77,7 @@ services:
     <<: *worker
     # concurrency 1: only one local-LLM analysis job at a time (24 GB unified memory)
     command: ["/app/docker-entrypoint.sh", "worker", "agents", "${AGENT_CONCURRENCY:-1}"]
+    mem_limit: 1536m
     healthcheck: &worker-health
       test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "agents"]
       interval: 60s
@@ -82,6 +88,7 @@ services:
   market-data-worker:
     <<: *worker
     command: ["/app/docker-entrypoint.sh", "worker", "market", "2"]
+    mem_limit: 1g
     healthcheck:
       <<: *worker-health
       test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "market"]
@@ -89,6 +96,7 @@ services:
   news-worker:
     <<: *worker
     command: ["/app/docker-entrypoint.sh", "worker", "news", "1"]
+    mem_limit: 1g
     healthcheck:
       <<: *worker-health
       test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "news"]
@@ -96,6 +104,7 @@ services:
   paper-trading-worker:
     <<: *worker
     command: ["/app/docker-entrypoint.sh", "worker", "paper", "1"]
+    mem_limit: 1g
     healthcheck:
       <<: *worker-health
       test: ["CMD", "python", "-m", "app.workers.healthcheck", "worker", "paper"]
@@ -103,6 +112,7 @@ services:
   scheduler:
     <<: *worker
     command: ["/app/docker-entrypoint.sh", "beat"]
+    mem_limit: 384m
     healthcheck:
       test: ["CMD", "python", "-m", "app.workers.healthcheck", "beat"]
       interval: 60s
@@ -113,6 +123,7 @@ services:
   frontend:
     build: ./frontend
     restart: unless-stopped
+    mem_limit: 512m
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
       BACKEND_API_KEY: ${API_KEY:?set API_KEY in .env}

@@ -25,9 +25,10 @@ def _make_heartbeat(queue: str):
         with get_engine().connect() as c:
             c.execute(text("select 1"))
         beat = {"queue": queue, "host": socket.gethostname(), "at": datetime.now(UTC).isoformat()}
-        redis.Redis.from_url(get_settings().redis_url).set(
-            f"hq:heartbeat:{queue}", json.dumps(beat), ex=HEARTBEAT_TTL
-        )
+        r = redis.Redis.from_url(get_settings().redis_url)
+        r.set(f"hq:heartbeat:{queue}", json.dumps(beat), ex=HEARTBEAT_TTL)
+        # Kept without a TTL, so a stalled worker's last sign of life stays known (stall alerts).
+        r.set(f"hq:lastseen:{queue}", beat["at"])
         log.info("heartbeat", extra=beat)
         return beat
 

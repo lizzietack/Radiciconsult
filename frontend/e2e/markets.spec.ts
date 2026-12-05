@@ -77,3 +77,14 @@ test.describe("Markets with mocked API responses (UI only: no MT5, Binance or mo
     await expect(page).toHaveURL(/\/consensus\?symbol=EURUSD$/);
   });
 });
+
+test("the proxy limits repeated writes to one path (429 after 10 a minute)", async ({ request, baseURL }) => {
+  const headers = { origin: new URL(baseURL!).origin };
+  const codes: number[] = [];
+  for (let i = 0; i < 11; i++) codes.push((await request.post("/api/hq/markets/XRPUSD/refresh", { headers })).status());
+  // 409 = switched off, refused by the backend but counted. Earlier runs within the minute may already
+  // have used some of the 10, so only the totals are fixed.
+  expect(codes.every((c) => c === 409 || c === 429)).toBe(true);
+  expect(codes.filter((c) => c === 409).length).toBeLessThanOrEqual(10);
+  expect(codes[10]).toBe(429);
+});

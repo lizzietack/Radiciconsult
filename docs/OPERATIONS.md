@@ -96,6 +96,14 @@ Notes:
 - Paper trading for these markets uses fixed cost assumptions (shown on the Paper page per market),
   not your broker's real spreads and swaps. P&L is in USD.
 
+## Stall alerts
+
+The **Stalled price feeds and workers** alert rule (Alerts page) warns when a switched-on market's
+prices stop arriving while its market has been open for the whole allowed age (default 20 minutes), and
+when the market, news, paper or agents worker has not sent a heartbeat for 10 minutes (an agents worker
+busy with a run is exempt). Providers without a key are skipped. One alert per stall. The alert scans
+for gold and for the other markets never run at the same time (a Redis lock).
+
 ## Claude judge
 
 - The Overview and Gold pages show the latest verdict, its confidence, the model that answered and the calls used today.
@@ -309,7 +317,25 @@ How backup and restore work:
 
 - Published ports bind to `127.0.0.1` only.
 - Every `/api/v1` route needs `X-API-Key`. If `API_KEY` is unset, the API fails closed and returns 503.
-- The browser talks only to the frontend's read-only proxy (`/api/hq/...`). The proxy accepts GET only and forwards only an allowlist of read paths.
+- The browser talks only to the frontend's proxy (`/api/hq/...`). It forwards GET for an allowlist of read paths, and POST/PUT only for an allowlist of the dashboard's own settings and actions (alert rules, Telegram, settings, backtests, switching markets and starting their analysis), only from the same origin, at most 10 writes a minute per path and 60 in all (then HTTP 429).
+- The MT5 bridge listens on 127.0.0.1 by default, needs `MT5_BRIDGE_TOKEN` on every request, answers GET only and has no trading calls (a test checks the file).
+- `python3 scripts/check_secrets.py` fails if a tracked file looks like it holds a key or token, or if `.env` is tracked. It runs in CI on every push.
+- Dependency audits (`pip-audit`, `npm audit`): 0 known vulnerabilities on 2026-12-05.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: the secret scan, the bridge tests, the
+whole stack built with Docker Compose, backend lint and tests (unit and integration), the frontend type
+check and audit, and the browser tests. It uses throwaway secrets and no provider keys. Results appear on
+the repository's Actions tab on GitHub.
+
+## Storage and memory
+
+- Quotes are compressed after 14 days and deleted after 180 days (TimescaleDB policies, migration 0015).
+  Bars and every decision, report, trade and alert are kept.
+- Each service has a memory ceiling (`mem_limit` in `docker-compose.yml`, from 384 MB to 2 GB, well above
+  normal use). A service that exceeds it is stopped by Docker and restarted.
+- Day-to-day checks and fixes: [RUNBOOK.md](RUNBOOK.md).
 - Provider keys are used only inside backend containers.
 - News text is treated as untrusted. Markup and control characters are stripped, and the text is never used as instructions.
 

@@ -8,7 +8,7 @@ test.describe("alerts against the real stack", () => {
     expect(typeof (await f.json()).unread).toBe("number");
     const rules = await (await request.get("/api/hq/alerts/rules")).json();
     expect(rules.rules.map((r: { key: string }) => r.key)).toEqual([
-      "economic_event", "breaking_news", "price_move", "structure_change", "consensus_change", "high_disagreement", "invalidated", "paper_trade",
+      "economic_event", "breaking_news", "price_move", "structure_change", "consensus_change", "high_disagreement", "invalidated", "data_feed", "paper_trade",
     ]);
     expect(rules.channels.find((c: { name: string }) => c.name === "telegram").status).toBe("not set up");
 

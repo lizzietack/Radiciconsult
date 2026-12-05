@@ -16,7 +16,7 @@ Last updated: 2026-12-05 (UTC)
 | Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
-| 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
+| 8 Hardening | **Built (2026-12-05); checked in the sandbox.** Write rate limits, secret scan, audits, stall alerts, quote retention, memory ceilings, CI workflow, runbook. The CI workflow has not yet run on GitHub. See "Phase 8" below. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
 
@@ -39,6 +39,56 @@ Last updated: 2026-12-05 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Phase 8: Hardening (built 2026-12-05, at the user's request)
+
+### Implemented
+- **Security**
+  - The dashboard proxy limits writes: 10 a minute per path, 60 in all (HTTP 429 after that).
+  - The MT5 bridge compares its token as bytes, so an odd header is refused instead of crashing the
+    request handler.
+  - `scripts/check_secrets.py` scans tracked files for key and token formats, filled-in secret lines in
+    env files, and a tracked `.env`.
+  - Dependency audits: `pip-audit` (backend lock file) and `npm audit` (frontend), 0 known
+    vulnerabilities on 2026-12-05.
+- **Reliability**
+  - New alert rule "Stalled price feeds and workers" (warning, on by default, so it reaches Telegram):
+    prices for a switched-on market stop while its market is open, or a worker stops sending heartbeats.
+  - Workers now keep a "last seen" time without expiry so a stall's start is known.
+  - The gold and other-market alert scans take a Redis lock, so they never overwrite each other's state.
+- **Resources**
+  - Migration 0015: quotes compressed after 14 days and dropped after 180 days.
+  - Bars are not compressed, because loading history still inserts older bars.
+  - Memory ceilings on every service (384 MB to 2 GB; idle use measured at 8 to 250 MB).
+- **Testing**
+  - GitHub Actions workflow `.github/workflows/ci.yml`: secret scan, bridge tests, the full stack with
+    Docker Compose, backend lint and tests, frontend type check and audit, browser tests.
+- **Documentation**
+  - `docs/RUNBOOK.md`: daily use, what each stall alert means, fixes for common failures, upgrades,
+    retention.
+  - OPERATIONS security notes updated: the proxy now accepts some writes.
+
+### Tested (sandbox)
+- Stall rule against real Postgres with simulated quotes and heartbeats:
+  - an open market with old prices alerts once per stall;
+  - a closed or just-reopened market does not;
+  - a silent worker alerts, and a busy agents worker does not.
+- The alert-scan lock: a second holder is refused, and the lock is released after use.
+- Quote compression and retention policies created. A row was inserted into a compressed chunk and read
+  back (checked by hand).
+- The rate limit: a browser test sees 429 after 10 writes to one path.
+- Full suites: backend 382 passed, browser 39 passed, bridge 6 passed. Secret scan clean.
+
+### Not yet verified: please read
+- **The CI workflow has never run on GitHub.** It was written here and only its steps were run locally.
+  The first push will show whether it passes there.
+- The memory ceilings are estimates from idle use. A long analysis or a large backtest on the user's PC
+  could be closer to them; a service that hits its ceiling restarts and is visible in `docker compose ps`.
+- If the paper worker itself stops, no stall alert is raised (the alert scan runs on it); the container
+  health check shows it.
+- Phase 8 did not include a third-party penetration test or load test.
 
 ---
 

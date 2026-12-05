@@ -69,7 +69,7 @@ API_DEPS = [Depends(require_api_key), Depends(_sync_runtime_settings)]
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title="AI Trading Intelligence HQ", version="0.13.0", lifespan=lifespan)
+    app = FastAPI(title="AI Trading Intelligence HQ", version="0.14.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

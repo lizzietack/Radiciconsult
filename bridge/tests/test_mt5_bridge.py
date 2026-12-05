@@ -120,6 +120,8 @@ def test_http_requires_the_token_and_is_read_only(monkeypatch, tmp_path):
 
     try:
         assert get("/health", token="wrong")[0] == 401
+        assert get("/health", token="w\u00e9rong")[0] == 401  # non-ASCII must be refused, not crash
+        assert get("/rates?symbol=EURUSD.pro&timeframe=M5&count=x")[0] == 400
         assert get("/symbols")[1]["symbols"] == ["EURUSD.pro", "GBPUSD.pro", "XAUUSD"]
         code, body = get("/rates?symbol=EURUSD.pro&timeframe=M5&count=2")
         assert code == 200 and len(body["bars"]) == 2

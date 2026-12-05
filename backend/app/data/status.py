@@ -40,11 +40,10 @@ def record(
     r.set(key, json.dumps({"provider": provider, "state": overall, "jobs": jobs, "updated_at": now}))
 
 
-def all_status(extra: list[str] | None = None) -> dict:
-    """extra: further market providers in use (MT5 or Binance, when a market that uses them is on)."""
-    r = _r()
+def configured_map() -> dict[str, bool]:
+    """Whether each provider has what it needs (a key or token). No network calls."""
     s = get_settings()
-    configured = {
+    return {
         "twelvedata": bool(s.twelvedata_api_key.get_secret_value()),
         "oanda": bool(s.oanda_api_token.get_secret_value()),
         "fred": bool(s.fred_api_key.get_secret_value()),
@@ -52,6 +51,13 @@ def all_status(extra: list[str] | None = None) -> dict:
         "mt5": bool(s.mt5_bridge_token.get_secret_value()),
         "binance": True,  # public data, no key
     }
+
+
+def all_status(extra: list[str] | None = None) -> dict:
+    """extra: further market providers in use (MT5 or Binance, when a market that uses them is on)."""
+    r = _r()
+    s = get_settings()
+    configured = configured_map()
     out = {}
     for p in dict.fromkeys(active_providers() + (extra or [])):
         raw = r.get(KEY.format(p))

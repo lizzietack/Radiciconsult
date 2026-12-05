@@ -1,0 +1,78 @@
+# Checks every push and pull request: secret scan, lint, unit and integration tests against the real
+# Docker Compose stack (Postgres/Timescale, Redis, workers), the MT5 bridge tests, the frontend type check
+# and the browser tests. No provider keys exist here, so nothing calls a paid or external market API.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret scan
+        run: python3 scripts/check_secrets.py
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: MT5 bridge tests (fake MetaTrader5 module)
+        run: |
+          pip install pytest
+          python -m pytest -q -p no:cacheprovider bridge/tests
+
+      - name: Create .env with throwaway secrets
+        run: |
+          cp .env.example .env
+          sed -i "s/^API_KEY=.*/API_KEY=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+
+      - name: Build and start the stack
+        run: |
+          docker compose up -d --build
+          for _ in $(seq 1 60); do
+            bad=$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2!="healthy"' | wc -l)
+            [ "$bad" -eq 0 ] && break
+            sleep 5
+          done
+          docker compose ps
+
+      - name: Backend lint
+        run: docker compose exec -T backend sh -c "ruff format --check app tests && ruff check app tests"
+
+      - name: Backend tests (unit and integration)
+        run: docker compose exec -T backend python -m pytest -q -p no:cacheprovider tests
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend type check and audit
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit -p .
+          npm audit --omit=dev
+
+      - name: Browser tests
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test --trace off
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail 200

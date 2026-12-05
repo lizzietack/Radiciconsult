@@ -25,6 +25,7 @@ from app.models import (
     EconomicEventRow,
     JudgeVerdictRow,
     NewsItemRow,
+    QuoteRow,
     SystemEvent,
 )
 from app.predictions import horizons
@@ -430,6 +431,123 @@ def paper_trade(db: Session, symbol: str, now: datetime, cfg: dict) -> list[Cand
     ]
 
 
+# ---------- stalled feeds and workers ----------
+
+FEED_HINT = {
+    "mt5": "Check that MetaTrader 5 is open and logged in, and that the bridge window "
+    "(scripts\\mt5-bridge.ps1) is still running. Live Markets > Check bridge shows what the HQ sees.",
+    "binance": "Binance public data could not be reached (network, or a regional block).",
+    "twelvedata": "Check the Twelve Data key and credits on the Overview's data providers panel.",
+    "oanda": "Check the OANDA token on the Overview's data providers panel.",
+}
+WATCHED_WORKERS = ("market", "news", "paper", "agents")
+
+
+def _heartbeats() -> dict:
+    import json
+
+    import redis
+
+    from app.core.config import get_settings
+
+    r = redis.Redis.from_url(get_settings().redis_url, socket_timeout=2)
+    out: dict = {q: r.get(f"hq:lastseen:{q}") for q in WATCHED_WORKERS}
+    out = {q: (v.decode() if v else None) for q, v in out.items()}
+    busy = r.get("hq:busy:agents")
+    out["_busy_agents"] = json.loads(busy) if busy else None
+    return out
+
+
+def data_feed(db: Session, symbol: str, now: datetime, cfg: dict) -> list[Candidate]:
+    """Runs once per scan (with gold) over every switched-on market and the background workers. A market's
+    feed counts as stalled only if the market has been open for the whole allowed age; providers without
+    a key are skipped (the Overview already says they are not set up)."""
+    from app.core.config import get_settings
+    from app.data import market_hours, markets, status
+
+    if not get_settings().data_sync_enabled:
+        return []
+    out = []
+    max_age = timedelta(minutes=cfg["max_quote_age_minutes"])
+    configured = status.configured_map()
+    for sym in markets.enabled(db):
+        provider = queries.primary_provider(sym)
+        ac = instruments.get(sym).asset_class
+        if not configured.get(provider, False):
+            continue
+        if not (market_hours.is_open(ac, now) and market_hours.is_open(ac, now - max_age)):
+            continue
+        last = db.scalars(
+            select(QuoteRow.ts)
+            .where(QuoteRow.instrument == sym, QuoteRow.provider == provider, QuoteRow.ts <= now)
+            .order_by(desc(QuoteRow.ts))
+            .limit(1)
+        ).first()
+        if last is not None and now - last <= max_age:
+            continue
+        ago = (
+            "no price stored yet"
+            if last is None
+            else f"last price {round((now - last).total_seconds() / 60)} min ago"
+        )
+        out.append(
+            Candidate(
+                "data_feed",
+                # One alert per stall; a feed that never delivered alerts at most once a day.
+                f"feed:{sym}:{provider}:{last.isoformat() if last else f'none:{now:%Y-%m-%d}'}",
+                "warning",
+                f"{sym} prices stopped ({provider}): {ago}",
+                now,
+                f"The market is open but no new {sym} price has arrived for over {cfg['max_quote_age_minutes']} "
+                f"min. Analyses and paper trades for {sym} wait until prices are fresh. "
+                + FEED_HINT.get(provider, ""),
+                "/markets",
+                sym,
+                {"provider": provider, "last_quote": last.isoformat() if last else None},
+            )
+        )
+    try:
+        beats = _heartbeats()
+    except Exception:  # noqa: BLE001 - Redis down shows up elsewhere (health checks); never fail the scan
+        return out
+    silent = timedelta(minutes=cfg["max_worker_silence_minutes"])
+    for q in WATCHED_WORKERS:
+        if q == "agents" and beats.get("_busy_agents"):
+            continue  # a long analysis run keeps the agents worker from answering heartbeats
+        if not beats.get(q):
+            continue  # never seen yet (fresh install or just upgraded): nothing to compare against
+        at = datetime.fromisoformat(beats[q])
+        if now - at <= silent:
+            continue
+        out.append(
+            Candidate(
+                "data_feed",
+                f"worker:{q}:{at.isoformat()}",
+                "warning",
+                f"The {q} worker has stopped reporting",
+                now,
+                f"Last heartbeat {fmt_ago(now - at)} ago. Its jobs are not running. Restart it with: docker compose restart {WORKER_SERVICE[q]}",
+                "/",
+                None,
+                {"worker": q, "last_heartbeat": at.isoformat()},
+            )
+        )
+    return out
+
+
+WORKER_SERVICE = {
+    "market": "market-data-worker",
+    "news": "news-worker",
+    "paper": "paper-trading-worker",
+    "agents": "agent-orchestrator",
+}
+
+
+def fmt_ago(d: timedelta) -> str:
+    m = int(d.total_seconds() // 60)
+    return f"{m} min" if m < 120 else f"{m // 60} h"
+
+
 DETECTORS: dict[str, Callable[[Session, str, datetime, dict], list[Candidate]]] = {
     "economic_event": economic_event,
     "breaking_news": breaking_news,
@@ -439,4 +557,5 @@ DETECTORS: dict[str, Callable[[Session, str, datetime, dict], list[Candidate]]] 
     "high_disagreement": high_disagreement,
     "invalidated": invalidated,
     "paper_trade": paper_trade,
+    "data_feed": data_feed,
 }
