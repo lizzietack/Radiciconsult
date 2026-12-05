@@ -88,7 +88,9 @@ MetaTrader 5 demo account through a bridge on their PC.
   installs `tzdata` (also into an existing venv). Not yet re-run.
 - Second start: MT5 attached to the Exness demo account (Exness-MT5Trial10), clock unknown (Saturday,
   as expected), then the HTTP server could not open port 8765 (WinError 10013: the port is reserved by
-  Windows or in use). The bridge now explains this and how to choose another port.
+  Windows or in use). The bridge now explains this and how to choose another port. Port 8765 was not in Windows' reserved ranges
+  (so most likely in use by another program); with `MT5_BRIDGE_PORT=18765` the bridge started and is
+  running (2026-12-05). Not yet confirmed: the HQ reaching it (Check bridge), the clock, real bars.
 
 ### Not yet verified: please read
 - **The bridge has never run against a real MetaTrader 5 terminal**, and the MT5 adapter has never read
