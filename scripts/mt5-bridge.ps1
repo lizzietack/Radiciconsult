@@ -42,12 +42,20 @@ if (-not (Test-Path $venvPy)) {
     & $py -m venv bridge\.venv
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not create the virtual environment." -ForegroundColor Red; exit 1 }
     & $venvPy -m pip install --quiet --upgrade pip
-    & $venvPy -m pip install --quiet "MetaTrader5>=5.0.45"
+    & $venvPy -m pip install --quiet "MetaTrader5>=5.0.45" tzdata
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Installing MetaTrader5 failed. It needs 64-bit Python 3.10-3.13 on Windows." -ForegroundColor Red
         Remove-Item -Recurse -Force bridge\.venv
         exit 1
     }
+}
+
+# Windows Python has no time-zone database of its own; the bridge needs it for New York time.
+& $venvPy -c "import tzdata" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Installing tzdata (time-zone data) ..."
+    & $venvPy -m pip install --quiet tzdata
+    if ($LASTEXITCODE -ne 0) { Write-Host "Installing tzdata failed." -ForegroundColor Red; exit 1 }
 }
 
 & $venvPy bridge\mt5_bridge.py

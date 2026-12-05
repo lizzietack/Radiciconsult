@@ -82,6 +82,11 @@ MetaTrader 5 demo account through a bridge on their PC.
   analysis and choosing it on the Consensus page with mocked responses.
 - Full backend suite 377 passed, browser suite 39 passed.
 
+### First start on the user's PC (2026-12-05)
+- The setup script created the venv and installed `MetaTrader5` on Python 3.14, then the bridge stopped:
+  Windows Python has no time-zone database, so "America/New_York" was not found. Fixed: the script now
+  installs `tzdata` (also into an existing venv). Not yet re-run.
+
 ### Not yet verified: please read
 - **The bridge has never run against a real MetaTrader 5 terminal**, and the MT5 adapter has never read
   real bridge output. The clock detection in particular needs checking on the user's PC (Check bridge
