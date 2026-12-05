@@ -12,7 +12,7 @@ Last updated: 2026-12-05 (UTC)
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). See "Alerts" below. |
-| Other markets (forex, crypto) | **Built (2026-12-05).** The MT5 bridge runs on the user's PC and the HQ reaches it (Exness demo). No real forex bars or crypto prices have been checked yet. See "Other markets" below. |
+| Other markets (forex, crypto) | **Built (2026-12-05).** The MT5 bridge runs on the user's PC and the HQ reaches it (Exness demo). A real BTCUSD price from Binance shows on the dashboard. No real forex bars yet (forex closed). See "Other markets" below. |
 | Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
@@ -99,8 +99,8 @@ MetaTrader 5 demo account through a bridge on their PC.
 - **The bridge has never run against a real MetaTrader 5 terminal**, and the MT5 adapter has never read
   real bridge output. The clock detection in particular needs checking on the user's PC (Check bridge
   shows what it found).
-- **Binance has not been called from the sandbox** (no network access to it). It may also be blocked
-  in some regions; if so, crypto markets will show their sync errors.
+- **Binance reached from the user's PC** (2026-12-05): BTCUSD switched on and its price shows on Live
+  Markets. Not yet confirmed: complete bar history (H1 freshness) and an analysis run on BTCUSD.
 - The agents' quality on forex and crypto is unknown: their prompts were written for gold and were
   only generalised. FRED macro data is US-centred.
 - Paper costs for these markets are assumptions, not the user's broker's figures.
