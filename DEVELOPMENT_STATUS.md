@@ -12,7 +12,7 @@ Last updated: 2026-12-05 (UTC)
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). See "Alerts" below. |
-| Telegram alerts | **Built (2026-12-05); not yet connected to real Telegram.** Tested against a local fake of the Telegram Bot API only: the sandbox cannot reach Telegram and has no bot token. It works once a real test message arrives on the user's phone. See "Telegram alerts" below. |
+| Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
@@ -74,10 +74,14 @@ Last updated: 2026-12-05 (UTC)
 | Whole backend suite | **356 passed** (35 skipped) |
 | Browser: real stack without a token (setup steps shown; writes refused cross-origin and without a token; unknown path refused) and mocked UI (find a chat, choose it, switch on, save filters, test message, a refused test) | **36 passed** (2 skipped) in the whole suite |
 
+### Verified on the user's PC (2026-12-05)
+- Bot created, token in `.env`, chat found and chosen on the Alerts page; **the test message arrived on the
+  user's phone.** This confirms the token, the chat and the Bot API call end to end.
+
 ### Not yet verified: please read
-- **Not connected to real Telegram yet.** On your PC: create a bot with @BotFather, put its token in `.env`,
-  run `docker compose up -d`, then on the Alerts page send your bot a message, press "Find my chat", choose
-  it, press "Send test message" and switch Telegram on.
+- **No real alert has been seen arriving by Telegram yet**, only the test message. The alert path uses the
+  same send call, plus the filters, the delivery record and the retries, which were tested against the fake
+  only. Confirmed once a real alert arrives and shows "sent to Telegram" in the alert history.
 - The dashboard link in messages only opens on the PC running the HQ (`http://localhost:3000`) unless you set
   `DASHBOARD_PUBLIC_URL` to an address your phone can reach.
 - Email is still not built.
