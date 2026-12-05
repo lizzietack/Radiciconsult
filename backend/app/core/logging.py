@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import sys
 from datetime import UTC, datetime
 
@@ -24,9 +25,24 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(out, default=str)
 
 
+class RedactTelegramToken(logging.Filter):
+    """httpx logs each request URL, and a Telegram Bot API URL contains the bot token."""
+
+    PATTERN = re.compile(r"/bot\d+:[A-Za-z0-9_-]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if "/bot" in msg:
+            clean = self.PATTERN.sub("/bot<token>", msg)
+            if clean != msg:
+                record.msg, record.args = clean, None
+        return True
+
+
 def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
+    handler.addFilter(RedactTelegramToken())
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())

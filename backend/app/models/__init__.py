@@ -1,4 +1,4 @@
-from app.models.alerts import AlertRow
+from app.models.alerts import AlertDeliveryRow, AlertRow
 from app.models.analysis import (
     AnalysisRunRow,
     AnalystReportRow,
@@ -23,6 +23,7 @@ from app.models.predictions import PredictionOutcomeRow
 from app.models.system import AppSetting, SettingChangeRow, SystemEvent
 
 __all__ = [
+    "AlertDeliveryRow",
     "AlertRow",
     "AnalysisRunRow",
     "AnalystReportRow",

@@ -11,7 +11,8 @@ Last updated: 2026-12-05 (UTC)
 | 5 Gold dashboard | **Built; checked in the sandbox** (real empty stack, plus mocked data for the UI). Waiting for a look on the user's PC with real data. See "Phase 5" below. |
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
-| Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). Dashboard notifications only. See "Alerts" below. |
+| Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). See "Alerts" below. |
+| Telegram alerts | **Built (2026-12-05); not yet connected to real Telegram.** Tested against a local fake of the Telegram Bot API only: the sandbox cannot reach Telegram and has no bot token. It works once a real test message arrives on the user's phone. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
 | 8 Hardening | Not started. Some items were pulled forward: auth, dependency audit, health checks, backups. |
@@ -37,6 +38,49 @@ Last updated: 2026-12-05 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Telegram alerts (built 2026-12-05, at the user's request)
+
+### Implemented
+- **Your own bot:** the token comes only from `TELEGRAM_BOT_TOKEN` in `.env`. It is never stored in the
+  database, never returned by the API or shown on the dashboard, and removed from every error message and log
+  line (httpx logs request URLs, and a Bot API URL contains the token).
+- **Alerts page, Telegram panel:** "Find my chat" asks Telegram which chats messaged the bot recently, and you
+  pick one (or type a chat id); a switch to turn sending on or off; which alerts to send (lowest severity,
+  default warning and critical; which rules, default all); "Send test message" (once per 30 s); and the last
+  24 hours of sends, the last send and the last problem.
+- **Delivery record:** each alert sent to Telegram gets a row in `alert_deliveries` (migration 0013): status,
+  attempts, Telegram's error, message id. Temporary failures retry with a growing wait (1, 2, 4, 8 min, or
+  Telegram's own "retry after"), at most 5 attempts; refusals that will not get better (bad token, unknown
+  chat, bot blocked) stop at once; anything still unsent after 6 hours is dropped as no longer timely.
+  Switching Telegram off drops what is waiting, so nothing arrives later by surprise. A sent or dropped row
+  cannot be changed, and no row can be deleted (database trigger).
+- Only alerts raised **after** Telegram is switched on are sent. At most 20 messages per minute, one a second.
+- **Message:** severity, rule, title, details, the time in Accra, a link to the dashboard page
+  (`DASHBOARD_PUBLIC_URL`) and the news source when there is one, and "Research and paper trading only. Not
+  financial advice."
+- The alert history shows "sent to Telegram", "retrying" or "not sent" on each alert.
+- The browser proxy forwards three more writes from the dashboard's own origin: the Telegram settings, the
+  test message and the chat lookup.
+
+### Tested (sandbox, against a local fake of the Bot API; nothing reached Telegram)
+
+| Test | Result |
+|---|---|
+| Unit: the request sent (endpoint, chat, HTML, no link previews); the token absent from errors and logs; "retry after" kept; chat list from updates; HTML escaped; Accra time; only http(s) source links; the 4096-character limit; chat id validation | **15 passed** |
+| Real Postgres: nothing sent until switched on with a chat; severity and rule filters; one row per alert, never sent twice; retry after Telegram's wait, then success; permanent refusal and 6-hour expiry give up; switching off drops what waits; finished rows cannot change or be deleted; test message and its 30 s limit | **6 passed** |
+| Whole backend suite | **356 passed** (35 skipped) |
+| Browser: real stack without a token (setup steps shown; writes refused cross-origin and without a token; unknown path refused) and mocked UI (find a chat, choose it, switch on, save filters, test message, a refused test) | **36 passed** (2 skipped) in the whole suite |
+
+### Not yet verified: please read
+- **Not connected to real Telegram yet.** On your PC: create a bot with @BotFather, put its token in `.env`,
+  run `docker compose up -d`, then on the Alerts page send your bot a message, press "Find my chat", choose
+  it, press "Send test message" and switch Telegram on.
+- The dashboard link in messages only opens on the PC running the HQ (`http://localhost:3000`) unless you set
+  `DASHBOARD_PUBLIC_URL` to an address your phone can reach.
+- Email is still not built.
 
 ---
 
@@ -195,8 +239,8 @@ Last updated: 2026-12-05 (UTC)
   checked on the server (range, type, allowed choices). Stored in `app_settings`.
 - **Dashboard:** a bell in the header (unread count, the latest 8, "mark all read") and an **Alerts** page
   (history filtered by rule, links to the relevant page or news source, rule settings, delivery channels).
-- **Modular delivery:** a `Channel` interface. The dashboard is the only channel; Telegram and email are listed
-  as "not built". A failing channel cannot stop the others or the stored record.
+- **Modular delivery:** the dashboard, and Telegram since 2026-12-05 (see "Telegram alerts"). Email is listed as
+  "not built". A failing channel cannot stop the others or the stored record.
 - **First writes through the browser proxy:** until now it forwarded reads only. It now forwards exactly two
   writes (rule settings, mark read), only from the dashboard's own origin; every other POST/PUT is refused.
 

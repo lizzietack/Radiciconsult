@@ -182,10 +182,16 @@ team; read the notes shown with each result.
   call invalidated (a 5-minute close beyond the price in its invalidation, else the plan's stop), and paper
   entries, exits and refused orders.
 - A rule only looks back 6 hours, so turning one on does not flood the bell with old events.
-- `ALERTS_ENABLED=false` stops the scan (the page says so). The dashboard is the only delivery channel;
-  Telegram and email are not built.
-- The browser proxy forwards only two kinds of write, both from the dashboard's own origin: rule settings and
-  "mark all read". Everything else stays read-only.
+- `ALERTS_ENABLED=false` stops the scan (the page says so). Email is not built.
+- **Telegram:** create a bot with @BotFather and put its token in `.env` as `TELEGRAM_BOT_TOKEN`, then
+  `docker compose up -d`. On the Alerts page: send the bot a message, press "Find my chat", choose the chat,
+  "Send test message", and switch Telegram on. Choose there which severities and rules are sent. Every send
+  is recorded in `alert_deliveries` (status, attempts, Telegram's error). Failures retry for up to 6 hours;
+  "bot was blocked" or "chat not found" stop at once and show as "Last problem" on the panel. To stop
+  messages, switch Telegram off (waiting messages are dropped) or remove the token. If the token leaks,
+  revoke it in @BotFather (`/revoke`) and put the new one in `.env`.
+- The browser proxy forwards only these alert writes, all from the dashboard's own origin: rule settings,
+  "mark all read", and the Telegram settings, test message and chat lookup.
 
 ## Debate and consensus
 

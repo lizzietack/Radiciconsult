@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     # Prediction accountability (Phase 7): judgements checked against the market at the end of their horizon.
     prediction_scoring_enabled: bool = True
     alerts_enabled: bool = True  # scan the alert rules every minute (stored data only)
+    # Telegram delivery. The token is a secret (.env only); the chat and filters are set on the Alerts page.
+    telegram_bot_token: SecretStr = Field(default=SecretStr(""))
+    # Optional: the chat to use until one is chosen on the Alerts page.
+    telegram_chat_id: str = ""
+    # Where the dashboard is opened, for the "Open in dashboard" link in messages. Empty = no link.
+    dashboard_public_url: str = "http://localhost:3000"
     prediction_settle_minutes: int = 20  # wait after the horizon ends, so the closing bars have been synced
     prediction_wait_hours: int = 6  # then mark a judgement unscorable if no price is stored near its end
     prediction_min_outcomes: int = (

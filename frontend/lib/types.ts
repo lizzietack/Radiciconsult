@@ -210,6 +210,7 @@ export type AlertItem = {
   link: string | null;
   payload: Record<string, unknown>;
   unread: boolean;
+  deliveries?: Record<string, "pending" | "sent" | "failed" | "gave_up">;
 };
 export type AlertFeed = { items: AlertItem[]; unread: number; read_through: string | null; enabled: boolean };
 export type AlertParam = { kind: "number" | "int" | "bool" | "choice" | "list"; label: string; min: number | null; max: number | null; choices: string[] };
@@ -222,6 +223,19 @@ export type AlertRule = {
   defaults: Record<string, unknown>;
   params: Record<string, AlertParam>;
 };
+export type TelegramSettings = { enabled: boolean; chat_id: string; chat_name: string; min_severity: AlertSeverity; rules: string[] };
+export type TelegramOverview = {
+  token_set: boolean;
+  settings: TelegramSettings;
+  active: boolean;
+  last_24h: { sent: number; pending: number; failed: number; gave_up: number };
+  last_sent_at: string | null;
+  last_error: { error: string; at: string | null } | null;
+  last_test: { at: string; ok: boolean; error?: string; bot?: string; chat_id: string } | null;
+  severities: AlertSeverity[];
+  rules: { key: string; label: string }[];
+};
+export type TelegramChats = { bot: string | null; chats: { chat_id: string; type: string; name: string }[]; error?: string };
 export type AlertRules = { rules: AlertRule[]; channels: { name: string; label: string; status: string }[]; enabled: boolean };
 
 export type SettingItem = {

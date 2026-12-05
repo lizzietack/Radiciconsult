@@ -38,7 +38,7 @@ def mark_read(db: DbDep, body: Annotated[dict | None, Body()] = None) -> dict:
 def list_rules(db: DbDep) -> dict:
     return {
         "rules": rules.describe(db),
-        "channels": channels.describe(),
+        "channels": channels.describe(db),
         "enabled": get_settings().alerts_enabled,
     }
 
@@ -49,5 +49,39 @@ def update_rule(key: str, db: DbDep, body: Annotated[dict[str, Any], Body()]) ->
         return {"key": key, "settings": rules.update(db, key, body)}
     except KeyError as e:
         raise HTTPException(404, f"unknown rule {key!r}") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.get("/channels/telegram")
+def telegram_overview(db: DbDep) -> dict:
+    return channels.telegram_overview(db)
+
+
+@router.put("/channels/telegram")
+def update_telegram(db: DbDep, body: Annotated[dict[str, Any], Body()]) -> dict:
+    try:
+        channels.update_telegram(db, body)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return channels.telegram_overview(db)
+
+
+@router.post("/channels/telegram/test")
+def telegram_test(db: DbDep) -> dict:
+    """Sends one real message. Allowed once every 30 seconds."""
+    try:
+        return channels.send_test(db)
+    except PermissionError as e:
+        raise HTTPException(429, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@router.post("/channels/telegram/chats")
+def telegram_chats() -> dict:
+    """Asks Telegram which chats messaged the bot recently (POST: it calls Telegram, so not a plain read)."""
+    try:
+        return channels.find_chats()
     except ValueError as e:
         raise HTTPException(422, str(e)) from e

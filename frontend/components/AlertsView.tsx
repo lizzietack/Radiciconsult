@@ -1,12 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { TelegramPanel } from "@/components/TelegramPanel";
 import { PageHeader, Panel } from "@/components/ui";
 import { SEVERITY_CLS, SEVERITY_ICON, send } from "@/lib/alerts";
 import { fmtTime } from "@/lib/time";
 import type { AlertFeed, AlertParam, AlertRule, AlertRules } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
+const TG_LABEL = { sent: "sent to Telegram", pending: "Telegram: sending", failed: "Telegram: retrying", gave_up: "Telegram: not sent" } as const;
 const CHOICE_LABEL: Record<string, string> = { central_banks: "central banks", labour: "jobs" };
 
 function Feed({ rules }: { rules: AlertRule[] }) {
@@ -43,6 +45,7 @@ function Feed({ rules }: { rules: AlertRule[] }) {
                   {a.rule_label} · {a.severity} · happened {fmtTime(a.occurred_at)}
                   {a.link && <> · <Link href={a.link} className="text-gold-400 hover:underline">open</Link></>}
                   {typeof a.payload.url === "string" && <> · <a href={a.payload.url} target="_blank" rel="noopener noreferrer" className="text-gold-400 hover:underline">source</a></>}
+                  {a.deliveries?.telegram && <> · <span className={a.deliveries.telegram === "sent" ? "text-bull" : a.deliveries.telegram === "gave_up" ? "text-bear" : ""}>{TG_LABEL[a.deliveries.telegram]}</span></>}
                 </div>
               </div>
               {a.unread && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-gold-500" aria-label="unread" />}
@@ -172,7 +175,7 @@ export function AlertsView() {
     <div className="space-y-4">
       <PageHeader title="Alerts">
         The rules below are checked every minute against stored data (prices, news, the calendar, the team&apos;s decisions and the
-        paper account). Each event raises one alert, shown in the bell at the top right and kept here.
+        paper account). Each event raises one alert, shown in the bell at the top right and kept here, and sent to Telegram if you switch it on.
       </PageHeader>
       {!r.data.enabled && (
         <p className="rounded-md border border-gold-500/40 bg-gold-500/10 px-3 py-2 text-sm text-gold-300">Alert scanning is switched off (ALERTS_ENABLED=false).</p>
@@ -180,6 +183,7 @@ export function AlertsView() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Feed rules={r.data.rules} />
         <div className="space-y-4">
+          <TelegramPanel />
           <Panel title="Rules" testId="alerts-rules">
             <div className="space-y-3">{r.data.rules.map((x) => <RuleCard key={x.key} rule={x} onSaved={r.reload} />)}</div>
           </Panel>

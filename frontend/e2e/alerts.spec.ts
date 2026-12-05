@@ -10,7 +10,7 @@ test.describe("alerts against the real stack", () => {
     expect(rules.rules.map((r: { key: string }) => r.key)).toEqual([
       "economic_event", "breaking_news", "price_move", "structure_change", "consensus_change", "high_disagreement", "invalidated", "paper_trade",
     ]);
-    expect(rules.channels.find((c: { name: string }) => c.name === "telegram").status).toBe("not built");
+    expect(rules.channels.find((c: { name: string }) => c.name === "telegram").status).toBe("not set up");
 
     // Writes: wrong origin, wrong path or method, invalid value.
     expect((await request.put("/api/hq/alerts/rules/price_move", { data: { enabled: false } })).status()).toBe(403);

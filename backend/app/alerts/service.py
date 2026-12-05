@@ -51,7 +51,13 @@ def scan(db: Session, symbol: str = "XAUUSD", now: datetime | None = None) -> di
             if row_id is not None:
                 created.append(db.get(AlertRow, row_id))
     db.commit()
-    sent = channels.deliver(created)
+    try:
+        sent = channels.deliver(db, created, now)
+    except Exception as e:  # delivery problems never undo or block the stored alerts
+        db.rollback()
+        log.exception("alert delivery failed")
+        sent = {"dashboard": len(created)}
+        errors["delivery"] = f"{type(e).__name__}: {e}"[:300]
     return {"created": len(created), "by_rule": _count(created), "delivered": sent, "errors": errors}
 
 
@@ -84,7 +90,7 @@ def mark_read(db: Session, through: datetime | None = None) -> datetime:
     return t
 
 
-def serialize(r: AlertRow, seen: datetime | None) -> dict:
+def serialize(r: AlertRow, seen: datetime | None, delivered: dict[str, str] | None = None) -> dict:
     return {
         "id": str(r.id),
         "created_at": r.created_at.isoformat(),
@@ -98,6 +104,7 @@ def serialize(r: AlertRow, seen: datetime | None) -> dict:
         "link": r.link,
         "payload": r.payload,
         "unread": seen is None or r.created_at > seen,
+        "deliveries": delivered or {},
     }
 
 
@@ -109,8 +116,10 @@ def feed(db: Session, limit: int = 50, rule: str | None = None) -> dict:
     unread_q = select(func.count()).select_from(AlertRow)
     if seen:
         unread_q = unread_q.where(AlertRow.created_at > seen)
+    rows = db.scalars(q).all()
+    sent = channels.statuses(db, [r.id for r in rows])
     return {
-        "items": [serialize(r, seen) for r in db.scalars(q).all()],
+        "items": [serialize(r, seen, sent.get(str(r.id))) for r in rows],
         "unread": db.scalar(unread_q) or 0,
         "read_through": seen.isoformat() if seen else None,
     }

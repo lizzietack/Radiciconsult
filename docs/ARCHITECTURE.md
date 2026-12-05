@@ -188,7 +188,8 @@ Tables marked *(immutable)* are insert-only, enforced by a trigger that rejects
 
 **Alerts (as built, migration 0010)**
 * `alerts` *(append-only)* — id, created_at, occurred_at, rule, severity `info|warning|critical`, instrument, title, body, link, dedupe_key (unique: one alert per event), payload. There is no acknowledged_at column: "read" is one bookmark time in `app_settings` (`alerts.read_through`), so the history is never edited. Rule settings are in `app_settings` (`alerts.rules`); the last seen market structure per timeframe in `alerts.structure_state`.
-* Delivery is a `Channel` interface (`app/alerts/channels.py`). The dashboard is the only channel; Telegram and email would each be one class that sends a stored alert, with credentials from secrets.
+* Delivery (`app/alerts/channels.py`): the dashboard reads the stored alerts; Telegram (`app/alerts/telegram.py`, Bot API `sendMessage`) is sent from the alert scan on the paper worker.
+* `alert_deliveries` *(migration 0013)* — id, alert_id, channel, status `pending|sent|failed|gave_up`, attempts, last_error, created_at, last_attempt_at, next_attempt_at, sent_at, message_id; unique (alert_id, channel). A trigger refuses deletes and any change once `sent` or `gave_up`. The Telegram chat and filters are in `app_settings` (`alerts.channels`), the last test in `alerts.telegram_test`; the bot token is only in the environment (`TELEGRAM_BOT_TOKEN`) and is redacted from logs.
 
 **Settings (as built, migration 0011)**
 * `settings_changes` *(append-only)* — id, changed_at, key, old_value, new_value, action `set|reset`, source. Current overrides of the dashboard-editable settings are in `app_settings` (`settings.overrides`); the `.env` value is the default. Each process applies them before every task and API request (`app/core/runtime.py`).
