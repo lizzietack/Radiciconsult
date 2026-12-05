@@ -16,7 +16,7 @@ Last updated: 2026-12-05 (UTC)
 | Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
-| 8 Hardening | **Built (2026-12-05); checked in the sandbox.** Write rate limits, secret scan, audits, stall alerts, quote retention, memory ceilings, CI workflow, runbook. The CI workflow has not yet run on GitHub. See "Phase 8" below. |
+| 8 Hardening | **Built (2026-12-05); checked in the sandbox.** Write rate limits, secret scan, audits, stall alerts, quote retention, memory ceilings, CI workflow, runbook. The first CI run on GitHub passed every step. See "Phase 8" below. |
 
 **Platforms:** macOS, Windows (Docker Desktop with WSL 2) and Linux. Windows support was verified as described in Phase 2 below. It has **not** been run on a real Windows or macOS machine.
 
@@ -82,8 +82,8 @@ Last updated: 2026-12-05 (UTC)
 - Full suites: backend 382 passed, browser 39 passed, bridge 6 passed. Secret scan clean.
 
 ### Not yet verified: please read
-- **The CI workflow has never run on GitHub.** It was written here and only its steps were run locally.
-  The first push will show whether it passes there.
+- CI: the first run on GitHub (commit cbdc444, run 47530190453) passed every step: secret scan, bridge
+  tests, stack build, lint, backend tests, type check and audit, browser tests.
 - The memory ceilings are estimates from idle use. A long analysis or a large backtest on the user's PC
   could be closer to them; a service that hits its ceiling restarts and is visible in `docker compose ps`.
 - If the paper worker itself stops, no stall alert is raised (the alert scan runs on it); the container
