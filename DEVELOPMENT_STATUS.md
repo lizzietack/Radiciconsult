@@ -12,7 +12,7 @@ Last updated: 2026-12-05 (UTC)
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). See "Alerts" below. |
-| Other markets (forex, crypto) | **Built (2026-12-05); tested in the sandbox only, with fakes.** Not yet run against the real MT5 bridge, MetaTrader 5 or Binance. See "Other markets" below. |
+| Other markets (forex, crypto) | **Built (2026-12-05).** The MT5 bridge runs on the user's PC and the HQ reaches it (Exness demo). No real forex bars or crypto prices have been checked yet. See "Other markets" below. |
 | Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
@@ -90,7 +90,10 @@ MetaTrader 5 demo account through a bridge on their PC.
   as expected), then the HTTP server could not open port 8765 (WinError 10013: the port is reserved by
   Windows or in use). The bridge now explains this and how to choose another port. Port 8765 was not in Windows' reserved ranges
   (so most likely in use by another program); with `MT5_BRIDGE_PORT=18765` the bridge started and is
-  running (2026-12-05). Not yet confirmed: the HQ reaching it (Check bridge), the clock, real bars.
+  running (2026-12-05).
+- **The HQ reaches the bridge** (2026-12-05, Saturday): Check bridge shows the terminal connected, the
+  Exness demo account, and the server clock "not known yet" (expected: forex closed). Not yet confirmed:
+  clock detection when forex reopens, and real bars and quotes reaching the HQ.
 
 ### Not yet verified: please read
 - **The bridge has never run against a real MetaTrader 5 terminal**, and the MT5 adapter has never read
