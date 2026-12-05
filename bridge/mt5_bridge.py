@@ -292,7 +292,19 @@ def main() -> None:
     print(f"  account: {info.get('company')} {info.get('server')} ({info.get('account_type')})")
     print(f"  server clock: {CLOCK.describe()}")
     print("  Leave this window open while the HQ should receive MT5 prices. Ctrl+C stops it.")
-    HTTPServer((HOST, PORT), Handler).serve_forever()
+    try:
+        server = HTTPServer((HOST, PORT), Handler)
+    except OSError as e:
+        sys.exit(
+            f"Cannot listen on {HOST}:{PORT} ({e}).\n"
+            "Windows may reserve this port (Hyper-V, WSL and Docker reserve ranges), or another program uses it.\n"
+            "See the reserved ranges with:  netsh interface ipv4 show excludedportrange protocol=tcp\n"
+            "Then pick a free port outside them and set BOTH lines in .env, for example:\n"
+            "  MT5_BRIDGE_PORT=18765\n"
+            "  MT5_BRIDGE_URL=http://host.docker.internal:18765\n"
+            "and restart the bridge and the HQ (docker compose up -d)."
+        )
+    server.serve_forever()
 
 
 if __name__ == "__main__":
