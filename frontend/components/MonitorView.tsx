@@ -39,8 +39,8 @@ function Problems({ r }: { r: MonitorRun }) {
   return <span className="text-gold-400">{items.join(" · ")}</span>;
 }
 
-export function MonitorView() {
-  const m = useApi<Monitor>("analysis/XAUUSD/monitor?limit=24", 60_000);
+export function MonitorView({ symbol = "XAUUSD" }: { symbol?: string }) {
+  const m = useApi<Monitor>(`analysis/${symbol}/monitor?limit=24`, 60_000);
   if (!m.data) return <Panel title="Monitoring"><p className="text-slate-500">{m.loading ? "Loading…" : `Unavailable (${m.error})`}</p></Panel>;
   const { runs, roles, schedule: s, today } = m.data;
   const cols = [...runs].reverse(); // oldest → newest, left to right

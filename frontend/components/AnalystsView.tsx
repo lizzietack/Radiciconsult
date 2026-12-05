@@ -2,8 +2,11 @@
 import { horizonLabel } from "@/lib/horizon";
 import { useState } from "react";
 import { JudgeCard } from "@/components/JudgeCard";
+import { MarketPicker } from "@/components/MarketPicker";
 import { MonitorView } from "@/components/MonitorView";
 import { PageHeader, Panel, Row } from "@/components/ui";
+import { fmtPx, fmtQty, unitFor } from "@/lib/instrument";
+import { useSymbol } from "@/lib/market";
 import { fmtTime } from "@/lib/time";
 import type { AnalysisLatest, AnalystReport, Cite, JudgeLatest } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -30,7 +33,7 @@ function Evidence({ title, items }: { title: string; items: Cite[] }) {
   );
 }
 
-function ReportCard({ r, title }: { r: AnalystReport; title: string }) {
+function ReportCard({ r, title, sym }: { r: AnalystReport; title: string; sym: string }) {
   const [open, setOpen] = useState(false);
   const ok = r.status === "ok";
   return (
@@ -69,7 +72,7 @@ function ReportCard({ r, title }: { r: AnalystReport; title: string }) {
         <div className="mt-2 space-y-2 text-xs">
           <Evidence title="Supporting" items={r.supporting_evidence} />
           <Evidence title="Opposing" items={r.opposing_evidence} />
-          {r.key_levels.length > 0 && <Row k="levels" v={r.key_levels.map((l) => `${l.kind} ${l.price.toFixed(2)}`).join(", ")} />}
+          {r.key_levels.length > 0 && <Row k="levels" v={r.key_levels.map((l) => `${l.kind} ${fmtPx(sym, l.price)}`).join(", ")} />}
           {r.invalidation && <Row k="wrong if" v={<span className="font-sans">{r.invalidation}</span>} />}
           {r.hypotheses.length > 0 && <div><b className="text-slate-400">Hypotheses (not facts)</b><ul className="list-disc pl-4">{r.hypotheses.map((h, i) => <li key={i}>{h}</li>)}</ul></div>}
         </div>
@@ -80,8 +83,9 @@ function ReportCard({ r, title }: { r: AnalystReport; title: string }) {
 }
 
 export function AnalystsView() {
-  const a = useApi<AnalysisLatest>("analysis/XAUUSD/latest", 30_000);
-  const judge = useApi<JudgeLatest>("judge/XAUUSD/latest", 60_000);
+  const sym = useSymbol();
+  const a = useApi<AnalysisLatest>(`analysis/${sym}/latest`, 30_000);
+  const judge = useApi<JudgeLatest>(`judge/${sym}/latest`, 60_000);
   if (a.loading && !a.data) return <p className="text-slate-500">loading…</p>;
   if (!a.data) return <p className="text-bear">Backend unreachable: {a.error}</p>;
   const { team, run } = a.data;
@@ -89,7 +93,7 @@ export function AnalystsView() {
   const risk = run?.risk ?? {};
   return (
     <div className="space-y-4">
-      <PageHeader title="AI Analyst Team · XAUUSD">
+      <PageHeader title={`AI Analyst Team · ${sym}`} actions={<MarketPicker symbol={sym} />}>
         Seven specialists analyse the same verified data independently, the Risk Officer reviews them, the Chief
         Strategist reports where they disagree. Disagreements go to the Debate Room; the decision is in the Consensus Centre.
       </PageHeader>
@@ -102,7 +106,7 @@ export function AnalystsView() {
       {!run ? (
         <Panel title="Latest run" testId="no-run">
           <p className="text-slate-500">
-            No analyst run yet. {team.interval_minutes > 0 ? `Runs every ${team.interval_minutes} min while the market is open.` : "Runs on request only."}
+            No analyst run yet. {sym !== "XAUUSD" ? "Markets other than gold run on request: use Run analysis on the Markets page." : team.interval_minutes > 0 ? `Runs every ${team.interval_minutes} min while the market is open.` : "Runs on request only."}
           </p>
         </Panel>
       ) : (
@@ -123,10 +127,10 @@ export function AnalystsView() {
               {risk.price ? (
                 <>
                   <Row k="status" v={<span className={risk.risk_status === "within_limits" ? "text-bull" : "text-gold-400"}>{String(risk.risk_status).replaceAll("_", " ")}</span>} />
-                  <Row k="stop distance" v={risk.stop_distance?.toFixed(2)} />
+                  <Row k="stop distance" v={fmtPx(sym, risk.stop_distance)} />
                   <Row k="long R:R" v={risk.long?.rr?.toFixed(2) ?? "n/a"} />
                   <Row k="short R:R" v={risk.short?.rr?.toFixed(2) ?? "n/a"} />
-                  <Row k="size (1% risk)" v={`${risk.position_oz?.toFixed(2)} oz`} />
+                  <Row k="size (1% risk)" v={`${fmtQty(sym, risk.position_oz)} ${risk.unit ?? unitFor(sym)}`} />
                   <Row k="next high-impact event" v={risk.hours_to_next_high_impact == null ? "none stored" : risk.hours_to_next_high_impact < 0 ? `${(-risk.hours_to_next_high_impact).toFixed(1)} h ago` : `in ${risk.hours_to_next_high_impact.toFixed(1)} h`} />
                   {(risk.veto_conditions ?? []).map((v: string, i: number) => <p key={i} className="text-xs text-gold-400">• {v}</p>)}
                   <p className="mt-1 text-xs text-slate-500">These conditions veto any trade proposal (see the Consensus Centre).</p>
@@ -138,12 +142,12 @@ export function AnalystsView() {
             </Panel>
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {run.reports.map((r) => <ReportCard key={r.id} r={r} title={titles[r.role] ?? r.role} />)}
+            {run.reports.map((r) => <ReportCard key={r.id} r={r} title={titles[r.role] ?? r.role} sym={sym} />)}
           </div>
         </>
       )}
       <h2 className="border-t border-ink-700 pt-4 text-base font-semibold text-white">Monitoring</h2>
-      <MonitorView />
+      <MonitorView symbol={sym} />
       <p className="text-xs text-slate-500">Research for paper trading only. Not financial advice.</p>
     </div>
   );

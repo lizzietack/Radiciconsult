@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
+import { MarketPicker } from "@/components/MarketPicker";
 import { PageHeader, Panel, Row } from "@/components/ui";
+import { useSymbol } from "@/lib/market";
 import { fmtTime } from "@/lib/time";
 import type { AnalystReport, ConsensusLatest, DebateMessage, RunWithDebate } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -58,7 +60,8 @@ function Transcript({ run }: { run: RunWithDebate }) {
 }
 
 export function DebateView() {
-  const a = useApi<ConsensusLatest>("consensus/XAUUSD/latest", 30_000);
+  const sym = useSymbol();
+  const a = useApi<ConsensusLatest>(`consensus/${sym}/latest`, 30_000);
   if (a.loading && !a.data) return <p className="text-slate-500">loading…</p>;
   if (!a.data) return <p className="text-bear">Backend unreachable: {a.error}</p>;
   const run = a.data.run;
@@ -70,7 +73,7 @@ export function DebateView() {
   const skipped = (d.reassessment ?? []).filter((r) => !r.ok);
   return (
     <div className="space-y-4">
-      <PageHeader title="Debate Room · XAUUSD">
+      <PageHeader title={`Debate Room · ${sym}`} actions={<MarketPicker symbol={sym} />}>
         When the analysts disagree, they challenge one another with specific evidence, answer the challenges, and then each
         one maintains, revises or withdraws its view. Original reports are kept unchanged beside the revisions.
       </PageHeader>

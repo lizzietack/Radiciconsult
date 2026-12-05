@@ -1,6 +1,9 @@
 "use client";
 import { horizonWithCheck } from "@/lib/horizon";
+import { MarketPicker } from "@/components/MarketPicker";
 import { PageHeader, Panel, Row } from "@/components/ui";
+import { fmtPx, fmtQty, unitFor } from "@/lib/instrument";
+import { useSymbol } from "@/lib/market";
 import { fmtTime } from "@/lib/time";
 import type { Consensus, ConsensusHistoryItem, ConsensusLatest, Verification } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
@@ -50,8 +53,9 @@ function Verify({ id }: { id: string }) {
 }
 
 export function ConsensusView() {
-  const a = useApi<ConsensusLatest>("consensus/XAUUSD/latest", 30_000);
-  const h = useApi<ConsensusHistoryItem[]>("consensus/XAUUSD/history?limit=20", 60_000);
+  const sym = useSymbol();
+  const a = useApi<ConsensusLatest>(`consensus/${sym}/latest`, 30_000);
+  const h = useApi<ConsensusHistoryItem[]>(`consensus/${sym}/history?limit=20`, 60_000);
   if (a.loading && !a.data) return <p className="text-slate-500">loading…</p>;
   if (!a.data) return <p className="text-bear">Backend unreachable: {a.error}</p>;
   const { consensus: c, run } = a.data;
@@ -63,7 +67,7 @@ export function ConsensusView() {
   const afterDebate = Object.fromEntries((run?.revised ?? []).map((r) => [r.role, VERB[r.extra.decision] ?? r.extra.decision]));
   return (
     <div className="space-y-4">
-      <PageHeader title="Consensus Centre · XAUUSD">
+      <PageHeader title={`Consensus Centre · ${sym}`} actions={<MarketPicker symbol={sym} />}>
         Claude decides the direction; the weighted team vote grades it and cross-checks it; fixed rules can force
         no trade; and the Risk Officer&apos;s veto blocks any proposal that breaks the risk limits. Every number below can be
         recomputed from what was stored.
@@ -103,11 +107,11 @@ export function ConsensusView() {
                   <p className={`font-semibold ${c.approved ? "text-bull" : "text-bear"}`}>
                     {plan.side.toUpperCase()} · {c.approved ? "approved for paper trading" : "vetoed: not an approved opportunity"}
                   </p>
-                  <Row k="entry" v={num(plan.entry)} />
-                  <Row k="stop" v={num(plan.stop)} />
-                  <Row k="target" v={num(plan.target)} />
+                  <Row k="entry" v={fmtPx(sym, plan.entry)} />
+                  <Row k="stop" v={fmtPx(sym, plan.stop)} />
+                  <Row k="target" v={fmtPx(sym, plan.target)} />
                   <Row k="reward:risk" v={num(plan.reward_risk)} />
-                  <Row k="size (paper)" v={plan.position_oz == null ? "—" : `${plan.position_oz.toFixed(2)} oz · risk $${num(plan.risk_usd, 0)}`} />
+                  <Row k="size (paper)" v={plan.position_oz == null ? "—" : `${fmtQty(sym, plan.position_oz)} ${unitFor(sym)} · risk $${num(plan.risk_usd, 0)}`} />
                   {plan.invalidation && <Row k="wrong if" v={<span className="font-sans">{plan.invalidation}</span>} />}
                   {plan.horizon && <Row k="horizon" v={<span className="font-sans">{horizonWithCheck(plan.horizon, c.created_at)}</span>} />}
                 </>

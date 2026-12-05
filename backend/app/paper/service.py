@@ -580,6 +580,7 @@ def serialize_position(
 def serialize_order(o: PaperOrderRow) -> dict:
     return {
         "id": str(o.id),
+        "instrument": o.instrument,
         "consensus_id": str(o.consensus_id) if o.consensus_id else None,
         "position_id": str(o.position_id) if o.position_id else None,
         "purpose": o.purpose,

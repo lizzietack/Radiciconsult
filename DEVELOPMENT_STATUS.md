@@ -12,6 +12,7 @@ Last updated: 2026-12-05 (UTC)
 | 6 Paper trading | **Built; running on the user's PC** (real account and prices, 2026-12-04). No paper trade yet: no decision has been approved since. Simulator tested in the sandbox with simulated prices. See "Phase 6" below. |
 | 7 Intelligence improvement | **Prediction accountability and backtesting built (2026-12-04/05)**, tested in the sandbox with simulated prices. Backtesting has not yet been run on real stored history (the sandbox has no price key). See "Phase 7" and "Backtesting" below. |
 | Alerts (spec §12) | **Built (2026-12-04); checked in the sandbox** (rules with simulated data, the page with mocked data, the scan running on the real empty stack). See "Alerts" below. |
+| Other markets (forex, crypto) | **Built (2026-12-05); tested in the sandbox only, with fakes.** Not yet run against the real MT5 bridge, MetaTrader 5 or Binance. See "Other markets" below. |
 | Telegram alerts | **Connected (2026-12-05).** A real test message from the user's own bot arrived on the user's phone. A real alert has not yet been seen arriving by Telegram. See "Telegram alerts" below. |
 | Settings page | **Built (2026-12-04); checked in the sandbox** (real stack and mocked data). 28 risk, consensus, paper and cost settings can be changed from the dashboard within fixed bounds, with a change history. See "Settings" below. |
 | Dashboard redesign | **Done (2026-12-04); checked in the sandbox** at 375, 768, 1024 and 1440 px, with the full browser test suite passing. Look only: no data or behaviour changed. See "Dashboard redesign" below and `docs/DESIGN.md`. |
@@ -38,6 +39,59 @@ Last updated: 2026-12-05 (UTC)
 | Predictions are recorded and evaluated | **Not yet met on real data.** Every judgement now has a horizon and is checked against the stored price when it ends; tested with simulated prices. Waiting for the first real horizons to end on the user's PC. |
 | Paper trades are simulated using realistic execution assumptions | **Not yet met on real data.** The simulator (spread, slippage, delay, stop gaps, financing) is built and tested with simulated prices. No approved decision has been traded on real prices yet. |
 | All other criteria | Phase 5 and later |
+
+---
+
+## Other markets: forex via MT5, crypto via Binance (built 2026-12-05, at the user's request)
+
+The user asked for agent verdicts on forex and crypto as well as gold, with markets switched on from
+the dashboard. The OANDA API is not available in the user's region, so forex comes from the user's
+MetaTrader 5 demo account through a bridge on their PC.
+
+### Implemented
+- **MT5 bridge** (`bridge/mt5_bridge.py`, started with `scripts/mt5-bridge.ps1`): a small Windows HTTP
+  server using the `MetaTrader5` package. Read-only: health, symbols, bars (M5, M15, M30, H1) and the
+  latest bid/ask. Needs a shared token; refuses every method but GET; contains no trading calls.
+  Converts the broker's clock to UTC (detected from a fresh tick; New York close with daylight saving,
+  or a fixed offset).
+- **Binance** public market data for BTC, ETH, SOL and XRP (USDT prices, no key).
+- Price source per market: gold keeps `MARKET_DATA_PROVIDER`; forex reads MT5; crypto reads Binance.
+  4-hour, daily and weekly forex bars are built from hourly bars on UTC boundaries.
+- **Market registry**: gold always on; 7 forex majors and 4 crypto can be switched on (Live Markets
+  page). Switched-on markets sync every 1 min (quotes) and 5 min (bars).
+- **Full pipeline per market**: the analysts, debate, Claude, consensus and risk rules run for the chosen
+  market, with mandates and news ordering suited to forex or crypto. Runs for markets other than gold
+  are **on demand only** (Run analysis), one run at a time.
+- **Paper trading per market**: one shared USD account; at most one position per market; sizes in
+  units (forex) or coins (crypto); P&L converted to USD (USD/JPY etc. at the exit price); fixed cost
+  assumptions per market (forex: 1 pip spread, 0.2 pip slippage, 0.5 pip a night financing; crypto: a
+  stated spread, no financing, rollover at 00:00 UTC). Migration 0014 widens the price columns.
+- Prediction checks and alerts (price moves, structure, consensus changes, disagreement,
+  invalidation) run for each switched-on market; alert titles name the market.
+- Dashboard: market switches, latest decision, Run analysis, Refresh and an MT5 bridge check on Live
+  Markets; a Market selector on the Analysts, Debate, Consensus and Paper pages.
+
+### Tested (sandbox, with fakes only)
+- Bridge: 6 tests with a fake MetaTrader5 module (no trading calls in the file, clock detection
+  winter/summer and per-bar daylight saving, a weekend's stale tick is not used, token and read-only HTTP).
+- MT5 and Binance adapters against recorded-style fake responses (H1 to H4/D1/W1 aggregation, symbol
+  mapping, errors).
+- Registry, Markets API and a USD/JPY paper trade (sizing in units, P&L in USD) against the real
+  Postgres with simulated MT5 prices. Unit tests for the paper maths of USD-quoted pairs and crypto.
+- Browser tests: the Markets page on the real (empty) stack, and switching a market on, running its
+  analysis and choosing it on the Consensus page with mocked responses.
+- Full backend suite 377 passed, browser suite 39 passed.
+
+### Not yet verified: please read
+- **The bridge has never run against a real MetaTrader 5 terminal**, and the MT5 adapter has never read
+  real bridge output. The clock detection in particular needs checking on the user's PC (Check bridge
+  shows what it found).
+- **Binance has not been called from the sandbox** (no network access to it). It may also be blocked
+  in some regions; if so, crypto markets will show their sync errors.
+- The agents' quality on forex and crypto is unknown: their prompts were written for gold and were
+  only generalised. FRED macro data is US-centred.
+- Paper costs for these markets are assumptions, not the user's broker's figures.
+- No decision, paper trade or alert for a market other than gold has happened on real data yet.
 
 ---
 

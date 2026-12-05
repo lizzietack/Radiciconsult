@@ -84,6 +84,9 @@ def test_api_switches_a_market_and_queues_its_sync(api):
     assert r.status_code == 200 and r.json()["enabled"] is True
     assert sent == [("hq.market.sync_symbol", ["SOLUSD"])]
     assert client.post("/api/v1/markets/SOLUSD/refresh").status_code == 202
+    assert client.post("/api/v1/markets/SOLUSD/analyse").status_code == 202
+    assert sent[-1] == ("hq.agents.analyse", ["SOLUSD"])
+    assert client.post("/api/v1/markets/ETHUSD/analyse").status_code == 409  # switched off
     assert client.put("/api/v1/markets/SOLUSD", json={"enabled": "yes"}).status_code == 422
     assert client.put("/api/v1/markets/XAUUSD", json={"enabled": False}).status_code == 422
     assert client.put("/api/v1/markets/ZZZZZZ", json={"enabled": True}).status_code == 404

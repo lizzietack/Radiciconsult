@@ -140,10 +140,10 @@ export type PaperPosition = {
   rr_at_fill: number | null; risk_usd: number; opened_at: string; max_hold_until: string; status: "open" | "closed";
   closed_at: string | null; exit_price: number | null; exit_reason: string | null; gross_pnl: number | null;
   execution_cost: number | null; commission: number | null; swap: number | null; net_pnl: number | null;
-  r_multiple: number | null; floating_pnl?: number; mark?: PaperMark;
+  r_multiple: number | null; floating_pnl?: number; mark?: PaperMark; unit?: string;
 };
 export type PaperOrder = {
-  id: string; consensus_id: string | null; position_id: string | null; purpose: "open" | "close"; side: "buy" | "sell";
+  id: string; instrument: string; consensus_id: string | null; position_id: string | null; purpose: "open" | "close"; side: "buy" | "sell";
   status: "pending" | "filled" | "cancelled" | "rejected"; reason: string | null; requested_at: string;
   decision: string | null; plan: Record<string, unknown>; qty: number | null; filled_at: string | null;
   fill_price: number | null; fill_mid: number | null; spread_cost: number | null; slippage: number | null;
@@ -156,6 +156,7 @@ export type PaperAccount = {
   };
   enabled: boolean; open_position: PaperPosition | null; pending_orders: PaperOrder[]; mark: PaperMark | null;
   assumptions: Record<string, string | number>;
+  instrument?: string; unit?: string; price_decimals?: number; other_open_positions?: PaperPosition[];
 };
 export type PaperSummary = {
   trades: number; wins: number; losses: number; win_rate_pct: number | null; profit_factor: number | null;
@@ -296,3 +297,25 @@ export type BtReplayResult = {
 };
 export type BtRun = BtRunSummary & { result: BtRulesResult | BtReplayResult | null };
 export type BtOverview = { runs: BtRunSummary[]; coverage: BtCoverage; options: BtOptions };
+
+// ---------- Markets (forex via MT5, crypto via Binance) ----------
+export type MarketRow = {
+  symbol: string; display_name: string; asset_class: string; provider: string; source: string;
+  enabled: boolean; always_on: boolean; unit: string | null;
+  quote: { bid: number; ask: number; ts: string; age_seconds: number; provider: string } | null;
+  change: { change: number; change_pct: number } | null;
+  h1: { freshness: { status: string; age_seconds?: number | null } & Record<string, unknown>; bars: number } | null;
+  latest_decision: { decision: string; at: string; approved: boolean; run_id: string } | null;
+  running: boolean;
+};
+export type MarketsOverview = {
+  markets: MarketRow[];
+  providers: Record<string, ProviderStatus | null>;
+  now: string;
+};
+export type Mt5Check = {
+  reachable: boolean; error?: string;
+  health?: { ok: boolean; error: string | null; connected: boolean; server: string | null; account_type: string | null;
+    company: string | null; clock: { mode: string; offset_hours: number; detected_at: string | null; how: string } };
+  symbols?: Record<string, string | null>;
+};

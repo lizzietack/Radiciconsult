@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Row } from "@/components/ui";
 import { fmtTime } from "@/lib/time";
+import { fmtPx } from "@/lib/instrument";
 import type { Consensus } from "@/lib/types";
 
 export const DECISION_CLS: Record<string, string> = {
@@ -22,10 +23,10 @@ export function DecisionSummary({ c }: { c: Consensus | null }) {
       )}
       <Row k="Claude" v={c.judge_direction ? `${c.judge_direction} · ${c.judge_confidence}%` : "unavailable"} />
       <Row k="weighted vote" v={`${decisionLabel(c.vote_decision)} (${c.weighted_score == null ? "—" : c.weighted_score.toFixed(2)})`} />
-      {p && <Row k={`plan (${p.side})`} v={`${p.entry.toFixed(2)} · stop ${p.stop.toFixed(2)}${p.target != null ? ` · target ${p.target.toFixed(2)}` : ""}`} />}
+      {p && <Row k={`plan (${p.side})`} v={`${fmtPx(c.instrument, p.entry)} · stop ${fmtPx(c.instrument, p.stop)}${p.target != null ? ` · target ${fmtPx(c.instrument, p.target)}` : ""}`} />}
       <Row k="decided" v={fmtTime(c.created_at)} />
       {reasons.slice(0, 3).map((r, i) => <p key={i} className="mt-1 text-xs text-gold-400">{r}</p>)}
-      <Link href="/consensus" className="mt-2 inline-block text-xs text-gold-400 hover:underline">Consensus Centre →</Link>
+      <Link href={c.instrument === "XAUUSD" ? "/consensus" : `/consensus?symbol=${c.instrument}`} className="mt-2 inline-block text-xs text-gold-400 hover:underline">Consensus Centre →</Link>
     </div>
   );
 }

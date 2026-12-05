@@ -58,6 +58,44 @@ docker compose down -v           # DESTROYS database and redis volumes
   - Gaps, spikes and stale feeds are flagged as warnings.
   - The trading-session model treats weekend closures and the daily metals break as expected gaps. **Market holidays are not modelled.** A holiday appears as a `missing_bars` warning, never as silently invented data.
 
+## Other markets: forex (MT5) and crypto (Binance)
+
+Gold is always on. On the **Live Markets** page you can switch on 7 forex majors and 4 cryptocurrencies.
+A switched-on market gets its prices every minute (quotes) and every 5 minutes (bars), and its paper
+position, prediction checks and alerts run like gold's. **Its analysis runs only when you press Run
+analysis** on that page (one run at a time across all markets). Choose the market to look at with the
+Market selector on the Analysts, Debate, Consensus and Paper pages.
+
+**Crypto** needs nothing: prices come from Binance's public market data (USDT, no key).
+
+**Forex** comes from your MetaTrader 5 demo account through a small read-only program (the bridge) on
+the same Windows PC. One-time setup:
+
+1. Install Python (64-bit 3.10 to 3.13), then open a new PowerShell:
+   `winget install Python.Python.3.12`
+2. Open MetaTrader 5 and log in to your demo account. Leave it open.
+3. In the HQ folder, start the bridge and leave its window open:
+   `powershell -ExecutionPolicy Bypass -File scripts\mt5-bridge.ps1`
+   The first run creates `bridge\.venv`, installs the `MetaTrader5` package and adds
+   `MT5_BRIDGE_TOKEN` to `.env`.
+4. Restart the HQ once so it reads the token: `docker compose up -d`
+5. On Live Markets press **Check bridge**. It should show your broker, "demo" and the server clock.
+   Then switch a forex market on.
+
+Notes:
+- The bridge only reads prices. It has no code that places, changes or closes orders (a test checks
+  this), it refuses anything but GET, and it needs the token. Your MT5 login and password stay in MT5.
+- Bar times: MT5 reports them in the broker's clock. The bridge works out the offset from a fresh tick
+  while forex is open (so the very first start at a weekend has to wait for Sunday evening) and
+  converts to UTC. The HQ builds 4-hour, daily and weekly bars itself from hourly bars, on UTC
+  boundaries, so they match gold's.
+- If Check bridge says it cannot connect: make sure the bridge window is open; if it is, set
+  `MT5_BRIDGE_HOST=0.0.0.0` in `.env`, restart the bridge and the HQ.
+- If your broker names symbols differently (for example `EURUSD.m`), the bridge finds most
+  automatically; otherwise set `MT5_SYMBOLS` in `.env`.
+- Paper trading for these markets uses fixed cost assumptions (shown on the Paper page per market),
+  not your broker's real spreads and swaps. P&L is in USD.
+
 ## Claude judge
 
 - The Overview and Gold pages show the latest verdict, its confidence, the model that answered and the calls used today.

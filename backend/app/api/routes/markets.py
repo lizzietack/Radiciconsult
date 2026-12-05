@@ -106,6 +106,21 @@ def refresh(symbol: str, db: DbDep) -> dict:
     return {"symbol": sym, "task_id": celery_app.send_task("hq.market.sync_symbol", args=[sym]).id}
 
 
+@router.post("/{symbol}/analyse", status_code=202)
+def analyse(symbol: str, db: DbDep) -> dict:
+    """Starts one analyst-team run for a switched-on market (markets other than gold run only on request).
+    Only one run happens at a time across all markets, because the local models are shared."""
+    sym = _symbol(symbol)
+    if sym not in markets.enabled(db):
+        raise HTTPException(409, f"{sym} is switched off")
+    busy = db.scalars(
+        select(AnalysisRunRow.instrument).where(AnalysisRunRow.status == "running").limit(1)
+    ).first()
+    if busy:
+        raise HTTPException(409, f"a {busy} run is in progress; try again when it finishes")
+    return {"symbol": sym, "task_id": celery_app.send_task("hq.agents.analyse", args=[sym]).id}
+
+
 @router.post("/mt5/check")
 def check_mt5() -> dict:
     """Asks the bridge on your PC whether MT5 is reachable, which account it is on, and its clock."""

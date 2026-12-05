@@ -1,11 +1,13 @@
 "use client";
+import { MarketSwitchboard } from "@/components/MarketSwitchboard";
 import { PageHeader, Panel } from "@/components/ui";
+import { digitsFor } from "@/lib/instrument";
 import { PROVIDER_KEY, PROVIDER_NOTE, fmtSpread, marketProvider, providerName } from "@/lib/providers";
 import type { Macro, ProviderStatus, Quote } from "@/lib/types";
 import { fmtClock } from "@/lib/time";
 import { useApi } from "@/lib/useApi";
 
-function digits(sym: string) { return sym.includes("JPY") || sym.startsWith("XA") ? (sym === "XAGUSD" ? 3 : 2) : 5; }
+const digits = digitsFor;
 
 export function MarketsView() {
   const quotes = useApi<Quote[]>("market/quotes", 15_000);
@@ -15,8 +17,9 @@ export function MarketsView() {
   return (
     <div className="space-y-4">
       <PageHeader title="Live Markets">
-        Source: {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}. Crypto prices need an adapter that isn&apos;t built yet.
+        Gold from {providerName(src)}{src && PROVIDER_NOTE[src] ? ` (${PROVIDER_NOTE[src]})` : ""}; forex from MetaTrader 5 through the bridge on your PC; crypto from Binance.
       </PageHeader>
+      <MarketSwitchboard />
       <Panel title="Quotes" testId="panel-quotes">
         {quotes.data && quotes.data.length ? (
           <div className="tbl-scroll"><table className="tbl text-[13px]">
@@ -31,7 +34,7 @@ export function MarketsView() {
                   <td className="text-right">{q.ask.toFixed(digits(q.instrument))}</td>
                   <td className="text-right text-slate-400">{fmtSpread(q, digits(q.instrument))}</td>
                   <td className="text-right text-slate-400">{fmtClock(q.ts)}</td>
-                  <td className={`text-right ${q.age_seconds > (q.provider === "twelvedata" ? 420 : 90) ? "text-gold-400" : "text-slate-400"}`}>{q.age_seconds}s</td>
+                  <td className={`text-right ${q.age_seconds > (q.provider === "twelvedata" ? 420 : 180) ? "text-gold-400" : "text-slate-400"}`}>{q.age_seconds}s</td>
                 </tr>
               ))}
             </tbody>

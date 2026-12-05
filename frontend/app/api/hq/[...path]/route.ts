@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 /**
  * Server-side proxy so browser components can reach the backend without ever seeing the API key.
  * GET is forwarded for an allowlist of read paths. The only writes are the dashboard's own settings
- * (alert rules, Telegram delivery, marking alerts read, the runtime settings on the Settings page, starting a backtest): an explicit allowlist of path + method, from the same origin only.
+ * (alert rules, Telegram delivery, marking alerts read, the runtime settings on the Settings page, starting a backtest, switching markets on and starting their analysis): an explicit allowlist of path + method, from the same origin only.
  */
 export const dynamic = "force-dynamic";
 
@@ -14,8 +14,12 @@ const ALLOWED = [/^market\/(instruments|timeframes|quotes|macro)$/, /^market\/ca
   /^judge\/[A-Z]{6}\/latest$/, /^analysis\/[A-Z]{6}\/(latest|monitor)$/, /^analysis\/runs\/[0-9a-f-]{36}$/, /^llm\/(models|usage)$/,
   /^consensus\/[A-Z]{6}\/(latest|history)$/, /^consensus\/verify\/[0-9a-f-]{36}$/,
   /^paper\/(account|positions|orders|performance)$/, /^predictions\/[A-Z]{6}\/accuracy$/, /^alerts$/, /^alerts\/rules$/, /^alerts\/channels\/telegram$/, /^settings$/,
-  /^backtests$/, /^backtests\/[0-9a-f-]{36}$/];
-const WRITES: Record<string, RegExp[]> = { POST: [/^alerts\/read$/, /^alerts\/channels\/telegram\/(test|chats)$/, /^backtests$/, /^backtests\/history$/], PUT: [/^alerts\/rules\/[a-z_]{1,32}$/, /^alerts\/channels\/telegram$/, /^settings\/[a-z_]{1,64}$/] };
+  /^backtests$/, /^backtests\/[0-9a-f-]{36}$/, /^markets$/];
+const WRITES: Record<string, RegExp[]> = {
+  POST: [/^alerts\/read$/, /^alerts\/channels\/telegram\/(test|chats)$/, /^backtests$/, /^backtests\/history$/,
+    /^markets\/[A-Z]{6}\/(refresh|analyse)$/, /^markets\/mt5\/check$/],
+  PUT: [/^alerts\/rules\/[a-z_]{1,32}$/, /^alerts\/channels\/telegram$/, /^settings\/[a-z_]{1,64}$/, /^markets\/[A-Z]{6}$/],
+};
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
